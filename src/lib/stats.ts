@@ -1,0 +1,173 @@
+import { addDays, dateRange, postOpDay, weekAndDay, type ISODate } from "./dates";
+import type { Band, Checkin, Entry, Exercise, Load, Rom, Session, StrengthCheck } from "./types";
+
+/** Converts a load to approximate lb using the band table (null when unknown). */
+export function loadToLb(load: Load, bands: Band[]): number | null {
+  if (load.kind === "lb") return load.value;
+  if (load.kind === "band") {
+    const band = bands.find((b) => b.color.toLowerCase() === load.color.toLowerCase());
+    return band ? band.lb : null;
+  }
+  return null;
+}
+
+export function loadLabel(load: Load): string {
+  if (load.kind === "lb") return `${load.value} lb`;
+  if (load.kind === "band") return `${load.color} band`;
+  return "Bodyweight";
+}
+
+/** Sessions in the 7 days ending today (today and the 6 days before). */
+export function sessionsLast7Days(sessions: Session[], today: ISODate): number {
+  const start = addDays(today, -6);
+  return new Set(sessions.filter((s) => s.date >= start && s.date <= today).map((s) => s.id)).size;
+}
+
+/**
+ * Streak in post-op weeks: consecutive weeks that hit the weekly target,
+ * counting back from last week. The current week counts once it hits target,
+ * and never breaks the streak while it is still in progress.
+ */
+export function weekStreak(
+  sessions: Session[],
+  surgeryDate: ISODate,
+  today: ISODate,
+  target: number,
+): number {
+  const current = weekAndDay(postOpDay(surgeryDate, today));
+  if (!current || target <= 0) return 0;
+  const perWeek = new Map<number, number>();
+  for (const s of sessions) {
+    const wd = weekAndDay(postOpDay(surgeryDate, s.date));
+    if (!wd || s.date > today) continue;
+    perWeek.set(wd.week, (perWeek.get(wd.week) ?? 0) + 1);
+  }
+  let streak = (perWeek.get(current.week) ?? 0) >= target ? 1 : 0;
+  for (let w = current.week - 1; w >= 0; w--) {
+    if ((perWeek.get(w) ?? 0) >= target) streak++;
+    else break;
+  }
+  return streak;
+}
+
+export interface PainPoint {
+  date: ISODate;
+  rest: number | null;
+  exercise: number | null;
+}
+
+/** One point per day: rest pain from the check-in, exercise pain = highest entry that day. */
+export function painTrend(
+  checkins: Checkin[],
+  sessions: Session[],
+  entries: Entry[],
+  today: ISODate,
+  days = 30,
+): PainPoint[] {
+  const start = addDays(today, -(days - 1));
+  const restByDate = new Map(checkins.map((c) => [c.date, c.painRest ?? null]));
+  const sessionDate = new Map(sessions.map((s) => [s.id, s.date]));
+  const maxPain = new Map<ISODate, number>();
+  for (const e of entries) {
+    const date = sessionDate.get(e.sessionId);
+    if (!date || e.pain === undefined || e.pain === null) continue;
+    maxPain.set(date, Math.max(maxPain.get(date) ?? 0, e.pain));
+  }
+  return dateRange(start, today).map((date) => ({
+    date,
+    rest: restByDate.get(date) ?? null,
+    exercise: maxPain.get(date) ?? null,
+  }));
+}
+
+export interface WeeklySets {
+  week: number;
+  sets: number;
+}
+
+/** Total sets per post-op week, for the last `weeks` weeks up to today. */
+export function weeklySets(
+  sessions: Session[],
+  entries: Entry[],
+  surgeryDate: ISODate,
+  today: ISODate,
+  weeks = 12,
+): WeeklySets[] {
+  const current = weekAndDay(postOpDay(surgeryDate, today));
+  if (!current) return [];
+  const weekOfSession = new Map<number | undefined, number>();
+  for (const s of sessions) {
+    const wd = weekAndDay(postOpDay(surgeryDate, s.date));
+    if (wd) weekOfSession.set(s.id, wd.week);
+  }
+  const totals = new Map<number, number>();
+  for (const e of entries) {
+    const w = weekOfSession.get(e.sessionId);
+    if (w === undefined) continue;
+    totals.set(w, (totals.get(w) ?? 0) + (e.sets || 0));
+  }
+  const first = Math.max(0, current.week - weeks + 1);
+  const out: WeeklySets[] = [];
+  for (let w = first; w <= current.week; w++) out.push({ week: w, sets: totals.get(w) ?? 0 });
+  return out;
+}
+
+export interface ExercisePoint {
+  date: ISODate;
+  /** Heaviest load that day, in approximate lb */
+  load: number | null;
+  /** Most reps (or seconds) in a set that day */
+  reps: number | null;
+}
+
+export function exerciseProgress(
+  exercise: Exercise,
+  sessions: Session[],
+  entries: Entry[],
+  bands: Band[],
+): ExercisePoint[] {
+  const sessionDate = new Map(sessions.map((s) => [s.id, s.date]));
+  const byDate = new Map<ISODate, ExercisePoint>();
+  for (const e of entries) {
+    if (e.exerciseId !== exercise.id) continue;
+    const date = sessionDate.get(e.sessionId);
+    if (!date) continue;
+    const point = byDate.get(date) ?? { date, load: null, reps: null };
+    const lb = loadToLb(e.load, bands);
+    if (lb !== null) point.load = Math.max(point.load ?? 0, lb);
+    const amount = exercise.measure === "seconds" ? e.seconds : e.reps;
+    if (amount !== undefined && amount !== null) point.reps = Math.max(point.reps ?? 0, amount);
+    byDate.set(date, point);
+  }
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+export interface RomPoint extends Rom {
+  date: ISODate;
+}
+
+export function romSeries(checkins: Checkin[]): RomPoint[] {
+  return checkins
+    .filter((c) => c.rom && Object.values(c.rom).some((v) => typeof v === "number"))
+    .map((c) => ({ date: c.date, ...c.rom }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+export interface StrengthPoint {
+  date: ISODate;
+  /** Repaired side as a percent of the other side */
+  percent: number;
+  repairedLb: number;
+  otherLb: number;
+}
+
+export function strengthSeries(checks: StrengthCheck[], bands: Band[]): StrengthPoint[] {
+  const out: StrengthPoint[] = [];
+  for (const c of checks) {
+    const r = loadToLb(c.repaired, bands);
+    const o = loadToLb(c.other, bands);
+    if (r === null || o === null || o <= 0) continue;
+    out.push({ date: c.date, percent: Math.round((r / o) * 100), repairedLb: r, otherLb: o });
+  }
+  return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+}
