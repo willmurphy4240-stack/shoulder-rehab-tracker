@@ -79,7 +79,7 @@ export function Dashboard({ settings }: { settings: Settings }) {
         <>
           <div className="grid gap-3 md:grid-cols-2">
             <WeekCard settings={settings} today={today} sessions={logs.sessions} />
-            <MilestonesCard milestones={logs.milestones} />
+            <MilestonesCard milestones={logs.milestones} surgeryDate={settings.surgeryDate} />
           </div>
 
           <Card title="Pain, last 30 days" label="Pain trend">
@@ -273,7 +273,7 @@ function WeekCard({ settings, today, sessions }: { settings: Settings; today: st
   );
 }
 
-function MilestonesCard({ milestones }: { milestones: Milestone[] }) {
+function MilestonesCard({ milestones, surgeryDate }: { milestones: Milestone[]; surgeryDate?: string }) {
   const [adding, setAdding] = useState(false);
   const [label, setLabel] = useState("PT appointment");
   const [date, setDate] = useState("");
@@ -301,29 +301,46 @@ function MilestonesCard({ milestones }: { milestones: Milestone[] }) {
         </Button>
       }
     >
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border">
         {sorted.map((m) => (
-          <li key={m.id} className="flex items-center gap-2">
+          <li key={m.id} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
             <button
               type="button"
               aria-label={m.done ? `Mark ${m.label} not done` : `Mark ${m.label} done`}
               onClick={() => db.milestones.update(m.id!, { done: !m.done })}
               className={cn(
-                "flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2",
+                "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2",
                 m.done ? "border-lime bg-lime" : "border-border",
               )}
             >
               {m.done && <Check className="h-3.5 w-3.5 text-primary-foreground" strokeWidth={3} />}
             </button>
-            <span className={cn("min-w-0 flex-1 truncate text-sm", m.done && "text-muted-foreground line-through")}>{m.label}</span>
-            <input
-              type="date"
-              aria-label={`${m.label} date`}
-              className="w-[9.5rem] rounded-lg border border-input bg-secondary px-2 py-1 text-sm"
-              value={m.date ?? ""}
-              onChange={(e) => db.milestones.update(m.id!, { date: e.target.value || undefined })}
-            />
-            <button type="button" aria-label={`Delete ${m.label}`} className="p-1 text-muted-foreground hover:text-destructive" onClick={() => db.milestones.delete(m.id!)}>
+            <div className="min-w-0 flex-1">
+              <p className={cn("text-sm font-medium leading-snug break-words", m.done && "text-muted-foreground line-through")}>{m.label}</p>
+              {/* The visible text sits under a transparent date input, so tapping it opens the native picker. */}
+              <label className="relative mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1 text-xs text-muted-foreground">
+                <CalendarPlus className="h-3.5 w-3.5" />
+                {m.date ? (
+                  <span className="tabular-nums text-foreground">
+                    {formatDate(m.date, true)}
+                    {surgeryDate && postOpDay(surgeryDate, m.date) >= 0 && (
+                      <span className="text-muted-foreground"> · day {postOpDay(surgeryDate, m.date)}</span>
+                    )}
+                  </span>
+                ) : (
+                  "Add date"
+                )}
+                <input
+                  type="date"
+                  aria-label={`${m.label} date`}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  value={m.date ?? ""}
+                  onClick={(e) => e.currentTarget.showPicker?.()}
+                  onChange={(e) => db.milestones.update(m.id!, { date: e.target.value || undefined })}
+                />
+              </label>
+            </div>
+            <button type="button" aria-label={`Delete ${m.label}`} className="-mr-1 p-1.5 text-muted-foreground hover:text-destructive" onClick={() => db.milestones.delete(m.id!)}>
               <Trash2 className="h-4 w-4" />
             </button>
           </li>
