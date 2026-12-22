@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
+import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildCsv, exportBackup, restoreBackup, validateBackup } from "./backup";
 import { initializeApp, previousWork, RehabDB, saveSession } from "./db";
 import { DEFAULT_BANDS } from "./defaults";
+import { DEFAULT_PLAN } from "./plan";
 import { summarizeSets } from "./stats";
 import { clearDemoData, hasDemoData, seedDemoData } from "./demo";
 
@@ -30,6 +32,34 @@ describe("initializeApp", () => {
     await initializeApp(db, { surgeryDate: "2026-07-17" });
     expect(await db.exercises.count()).toBe(15);
     expect((await db.settings.get("settings"))?.surgeryDate).toBe("2026-07-17");
+  });
+});
+
+describe("upgrading the live app's database", () => {
+  it("keeps version 3 data and adds the plan table", async () => {
+    const name = `test-upgrade-${n++}`;
+    const old = new Dexie(name);
+    old.version(3).stores({
+      settings: "id", phases: "number", clearances: "++id, date", exercises: "++id, name", sessions: "++id, date",
+      entries: "++id, sessionId, exerciseId", checkins: "date", strength: "++id, date", milestones: "++id, date",
+      trainingLogs: "++id, date, [type+date]", trainingTemplates: "++id, type",
+    });
+    await old.table("trainingLogs").add({ date: "2026-12-21", type: "lower", exercises: [{ name: "Belt squat", sets: 3, reps: 8, weightLb: 135 }] });
+    old.close();
+    const upgraded = new RehabDB(name);
+    expect(await upgraded.trainingLogs.count()).toBe(1);
+    expect(await upgraded.plan.count()).toBe(0);
+    await upgraded.delete();
+  });
+});
+
+describe("training journal storage", () => {
+  it("stores multiple workouts on a date without changing rehab sessions", async () => {
+    await db.sessions.add({ date: "2026-12-27", note: "Rehab" });
+    await db.trainingLogs.add({ date: "2026-12-27", type: "long" });
+    await db.trainingLogs.add({ date: "2026-12-27", type: "other", note: "Extra session" });
+    expect(await db.trainingLogs.where("date").equals("2026-12-27").count()).toBe(2);
+    expect(await db.sessions.toArray()).toMatchObject([{ date: "2026-12-27", note: "Rehab" }]);
   });
 });
 
@@ -93,6 +123,9 @@ describe("demo data", () => {
 describe("backup and restore", () => {
   it("round-trips everything", async () => {
     await seedDemoData(db, "2026-12-15");
+    await db.trainingLogs.add({ date: "2026-12-17", type: "speed", distanceMi: 3, durationSeconds: 1440, intervals: "6 × 400 m", hyrox: true });
+    await db.trainingTemplates.add({ type: "lower", name: "Leg day", exercises: [{ name: "Squat", sets: 3, reps: 8, weightLb: 95 }] });
+    await db.plan.put({ ...DEFAULT_PLAN, longestRunMi: 7 });
     const backup = JSON.parse(JSON.stringify(await exportBackup(db)));
     expect(validateBackup(backup)).toBeNull();
 
@@ -105,7 +138,42 @@ describe("backup and restore", () => {
     expect(await other.sessions.count()).toBe(await db.sessions.count());
     expect(await other.entries.count()).toBe(await db.entries.count());
     expect(await other.checkins.count()).toBe(await db.checkins.count());
+    expect(await other.trainingLogs.toArray()).toEqual(await db.trainingLogs.toArray());
+    expect(await other.trainingTemplates.toArray()).toEqual(await db.trainingTemplates.toArray());
+    expect((await other.plan.get("plan"))?.longestRunMi).toBe(7);
     await other.delete();
+  });
+
+  it("restores legacy shoulder backups without replacing training data", async () => {
+    const backup = await exportBackup(db);
+    backup.version = 1;
+    delete backup.data.plan;
+    delete backup.data.trainingLogs;
+    delete backup.data.trainingTemplates;
+    await db.settings.update("settings", { surgeryDate: "2026-08-01" });
+    await db.trainingLogs.add({ date: "2026-12-17", type: "long" });
+    await db.trainingTemplates.add({ type: "long", name: "Long run" });
+    await restoreBackup(db, backup);
+    expect((await db.settings.get("settings"))?.surgeryDate).toBe("2026-07-16");
+    expect(await db.trainingLogs.count()).toBe(1);
+    expect(await db.trainingTemplates.count()).toBe(1);
+  });
+
+  it("restores a version 2 backup and leaves the plan alone", async () => {
+    const backup = await exportBackup(db);
+    backup.version = 2;
+    delete backup.data.plan;
+    await db.plan.put({ ...DEFAULT_PLAN, longestRunMi: 8 });
+    await restoreBackup(db, backup);
+    expect((await db.plan.get("plan"))?.longestRunMi).toBe(8);
+  });
+
+  it("backs up training without shoulder setup", async () => {
+    await db.settings.clear();
+    await db.trainingLogs.add({ date: "2026-12-17", type: "speed" });
+    const backup = await exportBackup(db);
+    expect(validateBackup(backup)).toBeNull();
+    expect(backup.data.trainingLogs).toHaveLength(1);
   });
 
   it("rejects files that aren't backups", () => {

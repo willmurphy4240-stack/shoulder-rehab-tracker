@@ -1,389 +1,641 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { Check, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Keypad } from "@/components/app/Keypad";
-import { Button, Field, Modal, Scale } from "@/components/app/ui";
-import { usePhaseStatus, useToday } from "@/hooks";
-import { addDays, formatDate, isValidISODate, parseISODate, postOpDay, weekAndDay } from "@/lib/dates";
+import { SetSheet } from "@/components/app/SetSheet";
+import { Button, Field, NumberInput } from "@/components/app/ui";
+import { usePhaseStatus, usePlan, useToday } from "@/hooks";
+import { addDays, daysBetween, formatDate, isValidISODate, parseISODate, postOpDay, weekAndDay } from "@/lib/dates";
 import { db, deleteSession, previousWork, saveSession } from "@/lib/db";
+import { DEFAULT_BANDS } from "@/lib/defaults";
 import {
-  amountKey,
-  columnCount,
-  fillFromLast,
-  isDone,
-  nextCell,
-  recordedSets,
-  rowFromEntry,
-  setValue,
-  suggestion,
-  toEntries,
-  type Cell,
-  type PlannerRow,
-} from "@/lib/planner";
-import { entrySets, loadLabel, sessionsLast7Days, setsLabel, summarizeSets } from "@/lib/stats";
-import { CATEGORY_LABELS, type Band, type Category, type Entry, type Exercise, type Load, type Measure, type Settings } from "@/lib/types";
+  blockWeek,
+  BLOCK_WEEKS,
+  isLightWeek,
+  lastLift,
+  LIST_FOR,
+  liftSets,
+  nextTarget,
+  plannedDay,
+  runTarget,
+  sameName,
+  usesShoulder,
+  type Plan,
+  type PlanItem,
+  type PlanList,
+  type PtKind,
+} from "@/lib/plan";
+import { recordedSets, writtenRows, type PlannerRow } from "@/lib/planner";
+import { entrySets, setsLabel, summarizeSets } from "@/lib/stats";
+import { didRun, formatPace, getTrainingType, TRAINING_TYPES, type TrainingExercise, type TrainingLog, type TrainingType } from "@/lib/training";
+import type { Band, Exercise, Session, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** Remembers which exercises are on a page, so ones not filled in yet survive a reload. */
-const planStore = {
-  get(date: string): number[] | null {
+/** Small per-day choices: which workout, which PT list, and exercises added or skipped. */
+const dayStore = {
+  get<T>(key: string): T | null {
     try {
-      const v = JSON.parse(localStorage.getItem(`plan:${date}`) ?? "null");
-      return Array.isArray(v) ? v : null;
+      return JSON.parse(localStorage.getItem(`day:${key}`) ?? "null") as T | null;
     } catch {
       return null;
     }
   },
-  set(date: string, ids: number[]) {
+  set(key: string, value: unknown) {
     try {
-      localStorage.setItem(`plan:${date}`, JSON.stringify(ids));
+      localStorage.setItem(`day:${key}`, JSON.stringify(value));
     } catch {
       /* only a convenience */
     }
   },
 };
 
-/** The page being edited. Saves hold on to this object, so a late one can't land on another day. */
-interface Page {
-  date: string;
-  id?: number;
-  keepsPlan: boolean;
+/** Changes one list of the weekly plan. */
+async function editList(list: PlanList, plan: Plan, fn: (items: PlanItem[]) => PlanItem[]) {
+  await db.transaction("rw", db.plan, async () => {
+    const current = (await db.plan.get("plan")) ?? plan;
+    await db.plan.put({ ...current, lists: { ...current.lists, [list]: fn(current.lists[list]) } });
+  });
 }
 
-export function DayPage({ settings }: { settings: Settings }) {
+/** Runs saves one after another and reports whether the last one worked. */
+function useSaveQueue() {
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [failed, setFailed] = useState(false);
+  const save = (fn: () => Promise<void>) => {
+    queue.current = queue.current.then(fn).then(
+      () => setFailed(false),
+      () => setFailed(true),
+    );
+  };
+  return { save, failed };
+}
+
+export function DayPage({ settings }: { settings: Settings | null }) {
   const today = useToday();
+  const plan = usePlan();
   const [params, setParams] = useSearchParams();
   const asked = params.get("date");
-  const date = asked && isValidISODate(asked) && asked <= today ? asked : today;
-  const which = params.get("s");
-  const phase = usePhaseStatus(today);
-  const exercises = useLiveQuery(() => db.exercises.toArray(), []);
+  const date = asked && isValidISODate(asked) ? asked : today;
   const sessions = useLiveQuery(() => db.sessions.toArray(), []);
+  const logs = useLiveQuery(() => db.trainingLogs.toArray(), []);
+  if (!plan || !sessions || !logs) return null;
 
-  const page = useRef<Page | null>(null);
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const go = (d: string) => setParams(d === today ? {} : { date: d });
+  const marked = new Set([...sessions.map((s) => s.date), ...logs.map((l) => l.date)]);
+  return (
+    <div>
+      <DateHeader date={date} today={today} marked={marked} onGo={go} />
+      <Day key={date} date={date} today={today} settings={settings} plan={plan} sessions={sessions} logs={logs} />
+    </div>
+  );
+}
+
+function Day({ date, today, settings, plan, sessions, logs }: { date: string; today: string; settings: Settings | null; plan: Plan; sessions: Session[]; logs: TrainingLog[] }) {
+  const planned = plannedDay(date);
+  const future = date > today;
+  const phase = usePhaseStatus(today);
+  const [ptChoice, setPtChoice] = useState(() => dayStore.get<PtKind | "off">(`${date}:pt`));
+  const [typeChoice, setTypeChoice] = useState(() => dayStore.get<TrainingType | "rest">(`${date}:type`));
+  /** Which sheet has its number pad open */
+  const [pad, setPad] = useState<string | null>(null);
+
+  const onDate = logs.filter((l) => l.date === date).sort((a, b) => a.id! - b.id!);
+  const ptSessions = sessions.filter((s) => s.date === date).sort((a, b) => a.id! - b.id!);
+  // A past day logged before this plan existed opens on what was actually done.
+  const loggedType = date < today && onDate.length && !onDate.some((l) => l.type === planned.type) ? onDate[0].type : null;
+  const type = typeChoice === "rest" ? null : (typeChoice ?? loggedType ?? planned.type);
+  const pt = ptChoice === "off" ? null : (ptChoice ?? planned.pt ?? (ptSessions.length ? "strength" : null));
+  const primary = onDate.find((l) => l.type === type);
+  const extras = onDate.filter((l) => l !== primary);
+
+  const week = blockWeek(plan, date);
+  const toRace = daysBetween(date, plan.race.date);
+  const day = settings ? postOpDay(settings.surgeryDate, date) : null;
+  const wd = day !== null ? weekAndDay(day) : null;
+  const shown = phase?.status.shown;
+  const bands = settings?.bands ?? DEFAULT_BANDS;
+  const sheet = (id: string) => ({ active: pad === id, onActive: (open: boolean) => setPad((p) => (open ? id : p === id ? null : p)) });
+  const common = { date, today, plan, bands, logs };
+
+  function choosePt(v: PtKind | "off") {
+    setPad(null);
+    setPtChoice(v);
+    dayStore.set(`${date}:pt`, v);
+  }
+  function chooseType(v: TrainingType | "rest") {
+    setPad(null);
+    setTypeChoice(v);
+    dayStore.set(`${date}:type`, v);
+  }
+
+  return (
+    <div>
+      <div className="grid border-t-[1.5px] border-foreground md:grid-cols-2 md:gap-6 md:border-t-0">
+        <section aria-label="Overview" className="border-b border-border py-3 md:border-t-[1.5px] md:border-t-foreground">
+          {toRace >= 0 && (
+            <p className="text-[15px] font-medium">
+              {plan.race.name} {toRace === 0 ? "is today" : `in ${toRace} day${toRace === 1 ? "" : "s"}`}
+              {week !== null && <span className="font-normal text-muted-foreground">, week {week} of {BLOCK_WEEKS}{isLightWeek(plan, date) && ", light week"}</span>}
+            </p>
+          )}
+          {wd && (
+            <p className="text-sm text-muted-foreground">
+              Day {day} post-op{date === today && shown && `. Phase ${shown.number}, ${shown.name} (${phase?.status.source === "pt" ? "PT cleared" : "typical, confirm with your PT"})`}
+            </p>
+          )}
+        </section>
+        {settings && !future && <PainToday date={date} />}
+      </div>
+
+      {future && <p className="mt-4 text-sm text-muted-foreground">Coming up. You can record it on the day.</p>}
+
+      <div inert={future} className={cn(future && "opacity-80")}>
+        {settings ? (
+          <>
+            <SectionHead title={pt ? `PT ${pt}` : "PT"} note={pt ? undefined : "Off day"}>
+              <Choice label="PT today" value={pt ?? "off"} onChange={(v) => choosePt(v as PtKind | "off")} options={[["strength", "Strength"], ["mobility", "Mobility"], ["off", "Off"]]} />
+            </SectionHead>
+            {pt && <PtPart key={pt} {...common} kind={pt} sessionId={ptSessions[0]?.id} bandsOwner={settings} {...sheet("pt")} />}
+            {ptSessions.slice(1).map((s) => (
+              <div key={s.id}>
+                <SectionHead title="PT, second session" />
+                <PtPart {...common} kind={null} sessionId={s.id} bandsOwner={settings} {...sheet(`pt-${s.id}`)} />
+              </div>
+            ))}
+          </>
+        ) : (
+          <SectionHead title="PT">
+            <Link to="/shoulder" className="py-2 text-sm underline underline-offset-4">
+              Set up shoulder tracking
+            </Link>
+          </SectionHead>
+        )}
+
+        <SectionHead title={type ? getTrainingType(type).label : "Rest day"}>
+          <Choice label="Workout today" value={type ?? "rest"} onChange={(v) => chooseType(v as TrainingType | "rest")} options={[...TRAINING_TYPES.map((t) => [t.id, t.label] as [string, string]), ["rest", "Rest day"]]} />
+        </SectionHead>
+        {type ? (
+          <WorkoutPart key={type} {...common} type={type} logId={primary?.id} {...sheet("workout")} />
+        ) : (
+          <p className="py-4 text-sm text-muted-foreground">Nothing planned. An easy walk is plenty.</p>
+        )}
+        {extras.map((l) => (
+          <div key={l.id}>
+            <SectionHead title={`Also logged: ${getTrainingType(l.type).label}`} />
+            <WorkoutPart {...common} type={l.type} logId={l.id} extra {...sheet(`log-${l.id}`)} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SectionHead({ title, note, children }: { title: string; note?: string; children?: React.ReactNode }) {
+  return (
+    <div className="mt-7 flex min-h-11 items-end justify-between gap-3 border-b-[1.5px] border-foreground pb-1">
+      <h2 className="font-display text-[26px] leading-none">
+        {title}
+        {note && <span className="ml-2 font-sans text-sm text-muted-foreground">{note}</span>}
+      </h2>
+      {children}
+    </div>
+  );
+}
+
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
+  return (
+    <label className="relative flex min-h-9 items-center text-sm text-muted-foreground underline underline-offset-4">
+      Change
+      <select aria-label={label} className="absolute inset-0 w-full cursor-pointer opacity-0" value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+interface PartProps {
+  date: string;
+  today: string;
+  plan: Plan;
+  bands: Band[];
+  logs: TrainingLog[];
+  active: boolean;
+  onActive: (open: boolean) => void;
+}
+
+const range = (item: PlanItem) => `${item.min === item.max ? item.min : `${item.min} to ${item.max}`}${item.measure === "seconds" ? " sec" : ""}`;
+
+/** What a page lists: today's own list if it was changed, else the plan; plus anything already recorded. */
+function mergeRows<T>(items: PlanItem[], saved: T[], nameOf: (t: T) => string, toRow: (item: PlanItem, saved?: T) => PlannerRow, loose: (saved: T) => PlannerRow): PlannerRow[] {
+  const left = [...saved];
+  const rows = items.map((item) => {
+    const i = left.findIndex((s) => sameName(nameOf(s), item.name));
+    return toRow(item, i >= 0 ? left.splice(i, 1)[0] : undefined);
+  });
+  return [...rows, ...left.map(loose)];
+}
+
+const itemFromName = (name: string, like?: PlanItem): PlanItem => ({
+  name,
+  measure: like?.measure ?? "load",
+  sets: like?.sets ?? 3,
+  min: like?.min ?? 8,
+  max: like?.max ?? 12,
+  step: like?.step || 5,
+  cue: undefined,
+  swaps: like ? [like.name, ...(like.swaps ?? []).filter((s) => !sameName(s, name))] : undefined,
+});
+
+// ---- PT ----
+
+function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active, onActive }: PartProps & { kind: PtKind | null; sessionId?: number; bandsOwner: Settings }) {
+  const list: PlanList = kind === "mobility" ? "ptMobility" : "ptStrength";
+  const store = `${date}:${list}`;
+  const doc = useRef<{ id?: number; note?: string }>({ id: sessionId });
+  const items = useRef<PlanItem[]>([]);
   const [rows, setRows] = useState<PlannerRow[] | null>(null);
-  const [lastById, setLastById] = useState<Map<number, Entry>>(new Map());
   const [note, setNote] = useState("");
-  const [cell, setCell] = useState<Cell | null>(null);
-  /** Digits typed in the open box; null until something is typed */
-  const [typed, setTyped] = useState<string | null>(null);
-  const [details, setDetails] = useState<number | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [library, setLibrary] = useState<Exercise[]>([]);
+  const { save, failed } = useSaveQueue();
+
+  async function rowFor(item: PlanItem, lib: Exercise[], last: Awaited<ReturnType<typeof previousWork>>["last"]): Promise<PlannerRow> {
+    const ex = lib.find((e) => sameName(e.name, item.name));
+    const before = ex ? last.get(ex.id!) : undefined;
+    const measure = ex?.measure ?? item.measure;
+    return {
+      name: ex?.name ?? item.name,
+      measure,
+      exerciseId: ex?.id,
+      sets: [],
+      // PT decides when the shoulder work gets harder, so this repeats last time.
+      target: before ? entrySets(before) : Array.from({ length: item.sets }, () => ({ [measure === "seconds" ? "seconds" : "reps"]: item.min })),
+      hint: [`${item.sets} × ${range(item)}`, before && `Last ${setsLabel(before, measure)}`, item.cue].filter(Boolean).join(". "),
+    };
+  }
 
   useEffect(() => {
-    // The address gains the session's id after its first save; that's already the open page.
-    if (which && which !== "new" && page.current?.id === Number(which) && page.current.date === date) return;
     let cancelled = false;
-    page.current = null;
-    setRows(null);
-    setCell(null);
-    setDetails(null);
     (async () => {
-      await queue.current;
-      const onDate = await db.sessions.where("date").equals(date).sortBy("id");
-      const session = which === "new" ? undefined : (onDate.find((s) => s.id === Number(which)) ?? onDate[0]);
-      const work = await previousWork(db, date, session?.id);
-      const entries = session ? await db.entries.where("sessionId").equals(session.id!).sortBy("id") : [];
+      const id = doc.current.id;
+      const [lib, session, work] = await Promise.all([db.exercises.toArray(), id ? db.sessions.get(id) : undefined, previousWork(db, date, id)]);
+      const entries = id ? await db.entries.where("sessionId").equals(id).sortBy("id") : [];
+      const nameOf = (exId: number) => lib.find((e) => e.id === exId)?.name ?? "Unknown exercise";
+      const archived = (n: string) => lib.some((e) => e.archived && sameName(e.name, n));
+      // A finished past page shows what was done, not what the plan says now.
+      const chosen = kind === null || (session && date < today) ? [] : (dayStore.get<PlanItem[]>(store) ?? plan.lists[list].filter((i) => !archived(i.name)));
+      const base = new Map(await Promise.all(chosen.map(async (i) => [i.name, await rowFor(i, lib, work.last)] as const)));
       if (cancelled) return;
-      const keepsPlan = which !== "new" && (!session || session.id === onDate[0]?.id);
-      const plan = (keepsPlan ? planStore.get(date) : null) ?? (session ? [] : work.plan);
-      const left = [...entries];
-      const next: PlannerRow[] = [];
-      for (const id of plan) {
-        const i = left.findIndex((e) => e.exerciseId === id);
-        if (i >= 0) next.push(rowFromEntry(left.splice(i, 1)[0], work.last.get(id)));
-        else {
-          const last = work.last.get(id);
-          next.push({ exerciseId: id, sets: [], last: last ? entrySets(last) : [] });
-        }
-      }
-      next.push(...left.map((e) => rowFromEntry(e, work.last.get(e.exerciseId))));
-      page.current = { date, id: session?.id, keepsPlan };
-      setLastById(work.last);
+      const recorded = (e: (typeof entries)[number], r?: PlannerRow): PlannerRow => ({
+        target: [],
+        ...r,
+        name: nameOf(e.exerciseId),
+        measure: lib.find((x) => x.id === e.exerciseId)?.measure ?? "reps",
+        exerciseId: e.exerciseId,
+        sets: entrySets(e),
+        rir: e.rir,
+        pain: e.pain,
+        note: e.note,
+      });
+      items.current = chosen;
+      setLibrary(lib);
       setNote(session?.note ?? "");
-      setRows(next);
+      setRows(mergeRows(chosen, entries, (e) => nameOf(e.exerciseId), (item, e) => (e ? recorded(e, base.get(item.name)) : base.get(item.name)!), (e) => recorded(e)));
     })();
     return () => {
       cancelled = true;
     };
-  }, [date, which]);
+    // Loads once: after that this component owns the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const byId = useMemo(() => new Map((exercises ?? []).map((e) => [e.id!, e])), [exercises]);
-  const measureOf = useCallback((id: number): Measure => byId.get(id)?.measure ?? "reps", [byId]);
-
-  /** Every change is saved straight away, one write after another. */
   function commit(next: PlannerRow[], nextNote = note) {
-    const p = page.current;
-    if (!p) return;
     setRows(next);
     setNote(nextNote);
-    if (p.keepsPlan) planStore.set(p.date, next.map((r) => r.exerciseId));
-    const entries = toEntries(next, settings.bands);
-    queue.current = queue.current.then(async () => {
-      try {
-        if (entries.length) {
-          const isNew = p.id === undefined;
-          p.id = await saveSession(db, { id: p.id, date: p.date, note: nextNote.trim() || undefined }, entries);
-          if (isNew && which === "new" && page.current === p) setParams({ date: p.date, s: String(p.id) }, { replace: true });
-        } else if (p.id !== undefined) {
-          const id = p.id;
-          await deleteSession(db, id);
-          p.id = undefined;
-        }
-        setSaveError(false);
-      } catch {
-        setSaveError(true);
+    save(async () => {
+      const written = writtenRows(next);
+      if (!written.length) {
+        if (doc.current.id !== undefined) await deleteSession(db, doc.current.id);
+        doc.current.id = undefined;
+        return;
       }
+      const entries = [];
+      for (const r of written) {
+        let id = r.exerciseId ?? (await db.exercises.toArray()).find((e) => sameName(e.name, r.name))?.id;
+        id ??= (await db.exercises.add({ name: r.name, category: kind === "mobility" ? "mobility" : "cuff", measure: r.measure, archived: false })) as number;
+        entries.push({ exerciseId: id, ...summarizeSets(recordedSets(r), bandsOwner.bands), rir: r.rir, pain: r.pain, note: r.note || undefined });
+      }
+      doc.current.id = await saveSession(db, { id: doc.current.id, date, note: nextNote.trim() || undefined }, entries);
     });
   }
 
-  const patchRow = (i: number, fn: (r: PlannerRow) => PlannerRow) => rows && commit(rows.map((r, j) => (j === i ? fn(r) : r)));
+  if (!rows) return null;
 
-  function open(next: Cell | null) {
-    setCell(next);
-    setTyped(null);
-    if (next)
-      requestAnimationFrame(() =>
-        document.getElementById(`set-${next.row}-${next.set}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
-      );
+  const keepList = (next: PlanItem[]) => {
+    items.current = next;
+    dayStore.set(store, next);
+  };
+  async function newRow(item: PlanItem) {
+    const work = await previousWork(db, date, doc.current.id);
+    return rowFor(item, await db.exercises.toArray(), work.last);
   }
-
-  if (!rows || !exercises || !sessions) return null;
-
-  const go = (d: string) => setParams(d === today ? {} : { date: d });
-  const onDate = sessions.filter((s) => s.date === date).sort((a, b) => a.id! - b.id!);
-  const day = postOpDay(settings.surgeryDate, date);
-  const wd = weekAndDay(day);
-  const shown = phase?.status.shown;
-  const written = rows.some((r) => recordedSets(r).length > 0);
-
-  // The open box
-  const activeRow = cell ? rows[cell.row] : undefined;
-  const activeMeasure = activeRow ? measureOf(activeRow.exerciseId) : "reps";
-  const activeKey = amountKey(activeMeasure);
-  const activeSet = cell && activeRow ? activeRow.sets[cell.set] : undefined;
-  const hint = cell && activeRow ? suggestion(activeRow, cell.set, activeMeasure) : {};
-
-  function writeNumber(text: string) {
-    if (!cell) return;
-    setTyped(text);
-    const n = text === "" || text === "." ? undefined : Number(text);
-    patchRow(cell.row, (r) =>
-      setValue(r, cell.set, cell.field === "load" ? { load: n === undefined ? undefined : { kind: "lb", value: n } } : { [activeKey]: n }),
-    );
-  }
-
-  function currentNumber(withHint: boolean): number | undefined {
-    if (cell?.field === "load") {
-      const load = activeSet?.load ?? (withHint ? hint.load : undefined);
-      return load?.kind === "lb" ? load.value : undefined;
-    }
-    return activeSet?.[activeKey] ?? (withHint ? hint[activeKey] : undefined);
-  }
-
-  function onDigit(d: string) {
-    const isWeight = cell?.field === "load";
-    if (d === "." && (!isWeight || typed?.includes("."))) return;
-    const text = `${typed ?? ""}${d}`;
-    if (text.replace(".", "").length > (isWeight ? 4 : 3)) return;
-    writeNumber(text.replace(/^0+(?=\d)/, ""));
-  }
-
-  function onNext() {
-    if (!cell || !rows) return;
-    let next = rows;
-    const value = cell.field === "load" ? activeSet?.load : activeSet?.[activeKey];
-    const grey = cell.field === "load" ? hint.load : hint[activeKey];
-    // An untouched box takes the grey value. One that was just cleared stays blank.
-    if (value === undefined && grey !== undefined && typed === null) {
-      next = rows.map((r, i) => (i === cell.row ? setValue(r, cell.set, cell.field === "load" ? { load: hint.load } : { [activeKey]: hint[activeKey] }) : r));
-      commit(next);
-    }
-    open(nextCell(next, cell, measureOf));
-  }
-
-  function tick(i: number) {
-    if (!rows) return;
-    const row = rows[i];
-    if (isDone(row)) {
-      // Only undo a tick that added nothing new, so real numbers are never wiped by a stray tap.
-      if (row.last.length && JSON.stringify(fillFromLast({ ...row, sets: [] }).sets) === JSON.stringify(row.sets)) patchRow(i, (r) => ({ ...r, sets: [] }));
-      else setDetails(i);
-    } else if (row.last.length) {
-      patchRow(i, fillFromLast);
-      setCell(null);
-    } else open({ row: i, set: 0, field: measureOf(row.exerciseId) === "load" ? "load" : "amount" });
-  }
-
-  function addExercise(ex: Exercise) {
-    if (!rows) return;
-    const last = lastById.get(ex.id!);
-    commit([...rows, { exerciseId: ex.id!, sets: [], last: last ? entrySets(last) : [] }]);
-    setPicking(false);
-    open({ row: rows.length, set: 0, field: ex.measure === "load" ? "load" : "amount" });
-  }
-
-  const upcoming = cell ? nextCell(rows, cell, measureOf) : null;
 
   return (
-    <div className={cn(cell && "pb-[340px]")}>
-      <DateHeader date={date} today={today} marked={new Set(sessions.map((s) => s.date))} onGo={go} />
-
-      <div className="grid border-t-[1.5px] border-foreground md:grid-cols-2 md:gap-6 md:border-t-0">
-        <section aria-label="Recovery" className="border-b border-border py-3 md:border-t-[1.5px] md:border-t-foreground">
-          <p className="label">Recovery</p>
-          <p className="text-[15px] font-medium">{wd ? `Day ${day}, week ${wd.week}` : `${-day} days until surgery`}</p>
-          {date === today && shown && (
-            <p className="text-sm text-muted-foreground">
-              Phase {shown.number}, {shown.name}. {phase?.status.source === "pt" ? "PT cleared" : "Typical, confirm with your PT"}
-            </p>
-          )}
-          <p className="text-sm text-muted-foreground">
-            {sessionsLast7Days(sessions, date)} of {settings.weeklyTarget} sessions in {date === today ? "the last" : "those"} 7 days
-          </p>
-        </section>
-        <PainToday date={date} />
-      </div>
-
-      <section aria-label="Exercises" className="mt-6">
-        <div className="flex items-end justify-between border-b-[1.5px] border-foreground pb-1.5">
-          <h2 className="label mb-0">Exercises</h2>
-          {(onDate.length > 1 || which === "new") && (
-            <div className="flex gap-3 text-sm" role="group" aria-label="Session">
-              {onDate.map((s, i) => {
-                const current = which ? Number(which) === s.id : i === 0;
-                return (
-                  <button key={s.id} type="button" aria-pressed={current} className={cn("min-h-8", current && "font-semibold underline underline-offset-4")} onClick={() => setParams({ date, s: String(s.id) })}>
-                    Session {i + 1}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {rows.length === 0 && <p className="py-6 text-sm text-muted-foreground">Nothing here yet. Add your first exercise. Next time it'll be waiting with these numbers filled in.</p>}
-
-        {rows.map((row, i) => (
-          <ExerciseRow
-            key={i}
-            index={i}
-            row={row}
-            exercise={byId.get(row.exerciseId)}
-            bands={settings.bands}
-            cell={cell?.row === i ? cell : null}
-            typed={typed}
-            early={shown?.number}
-            onTick={() => tick(i)}
-            onDetails={() => {
-              setCell(null);
-              setDetails(i);
+    <>
+      <SetSheet
+        rows={rows}
+        onChange={(next) => {
+          if (next.length < rows.length) keepList(items.current.filter((i) => next.some((r) => sameName(r.name, i.name))));
+          commit(next);
+        }}
+        bands={bands}
+        active={active}
+        onActive={onActive}
+        action="Pain?"
+        swapsFor={(name) => items.current.find((i) => sameName(i.name, name))?.swaps ?? library.filter((e) => !e.archived && !rows.some((r) => sameName(r.name, e.name))).map((e) => e.name).slice(0, 6)}
+        onSwap={async (i, name, always) => {
+          const old = rows[i].name;
+          const next = itemFromName(name, items.current.find((x) => sameName(x.name, old)) ?? { name: old, measure: rows[i].measure, sets: 3, min: 10, max: 15, step: 0 });
+          if (always) await editList(list, plan, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
+          keepList(items.current.map((x) => (sameName(x.name, old) ? next : x)));
+          const row = await newRow(next);
+          commit(rows.map((r, j) => (j === i ? row : r)));
+        }}
+        inPlan={(name) => plan.lists[list].some((x) => sameName(x.name, name))}
+        onPlanChange={(i, keep) => togglePlan(list, plan, rows[i], keep)}
+        onAdd={(close) => (
+          <AddExercise
+            names={library.filter((e) => !e.archived && !rows.some((r) => sameName(r.name, e.name))).map((e) => e.name)}
+            onPick={async (name, timed) => {
+              const item = { ...itemFromName(name), measure: timed ? ("seconds" as const) : (library.find((e) => sameName(e.name, name))?.measure ?? "load"), ...(timed ? { min: 20, max: 30 } : {}), step: 0 };
+              close();
+              keepList([...items.current, item]);
+              commit([...rows, await newRow(item)]);
             }}
-            onCell={(set, field) => open({ row: i, set, field })}
           />
-        ))}
-      </section>
-
-      <button type="button" className="flex min-h-12 w-full items-center gap-2 border-b border-border text-left text-[15px] font-medium" onClick={() => { setCell(null); setPicking(true); }}>
-        <Plus className="h-4 w-4" /> Add exercise
-      </button>
-
-      {written && (
-        <label className="mt-5 block">
-          <span className="label">Notes</span>
-          <textarea className="ruled w-full resize-none bg-transparent" rows={3} value={note} onChange={(e) => commit(rows, e.target.value)} />
-        </label>
-      )}
-
-      <div className="mt-3 flex min-h-11 flex-wrap items-center justify-between gap-x-5 text-sm text-muted-foreground">
-        <span role="status">{saveError ? <strong className="text-destructive">Couldn't save. Check this device's storage.</strong> : written ? "Saved as you go" : ""}</span>
-        {written && (
-          <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => setParams({ date, s: "new" })}>
-            Start another session
-          </button>
         )}
-      </div>
+      />
+      {writtenRows(rows).length > 0 && <Notes value={note} onChange={(v) => commit(rows, v)} />}
+      <SaveError failed={failed} />
+    </>
+  );
+}
 
-      {cell && activeRow && (
-        <Keypad
-          title={`Set ${cell.set + 1} ${cell.field === "load" ? "weight" : activeKey}`}
-          hint={byId.get(activeRow.exerciseId)?.name ?? ""}
-          weight={cell.field === "load"}
-          load={activeSet?.load}
-          bands={settings.bands}
-          nextLabel={upcoming ? "Next" : "Done"}
-          onDigit={onDigit}
-          onBackspace={() => writeNumber((typed ?? String(currentNumber(false) ?? "")).slice(0, -1))}
-          onStep={(by) => writeNumber(String(Math.max(0, (currentNumber(true) ?? 0) + by)))}
-          onLoad={(load) => {
-            const next = rows.map((r, i) => (i === cell.row ? setValue(r, cell.set, { load }) : r));
-            commit(next);
-            open(nextCell(next, cell, measureOf));
+const togglePlan = (list: PlanList, plan: Plan, row: PlannerRow, keep: boolean) =>
+  editList(list, plan, (l) => {
+    const rest = l.filter((x) => !sameName(x.name, row.name));
+    if (!keep) return rest;
+    return rest.length === l.length ? [...l, { ...itemFromName(row.name), measure: row.measure, ...(row.measure === "seconds" ? { min: 20, max: 30 } : {}) }] : l;
+  });
+
+// ---- Lifts and runs ----
+
+function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = false, active, onActive }: PartProps & { type: TrainingType; logId?: number; extra?: boolean }) {
+  const kind = getTrainingType(type).kind;
+  const list = LIST_FOR[type];
+  const store = `${date}:${type}`;
+  const [log, setLog] = useState<TrainingLog>(() => {
+    const found = logs.find((l) => l.id === logId);
+    if (!found) return { date, type };
+    // Runs logged before ticks existed were done; keep that when neck work is added.
+    return kind === "run" ? { ...found, done: didRun(found) || undefined } : found;
+  });
+  const doc = useRef(log);
+  const settled = extra || (logId !== undefined && date < today);
+  const [firstItems] = useState<PlanItem[]>(() => (settled || !list ? [] : (dayStore.get<PlanItem[]>(store) ?? plan.lists[list])));
+  const items = useRef(firstItems);
+  const { save, failed } = useSaveQueue();
+  const templates = useLiveQuery(() => db.trainingTemplates.where("type").equals(type).toArray(), [type], []);
+
+  function rowFor(item: PlanItem): PlannerRow {
+    const last = lastLift(plan, item.name, logs, date, log.id);
+    const sets = last ? liftSets(last) : [];
+    const goal = nextTarget(item, last && { sets, pain: last.pain }, isLightWeek(plan, date));
+    return {
+      name: item.name,
+      measure: item.measure,
+      sets: [],
+      target: goal.sets,
+      hint: [`${goal.sets.length} × ${range(item)}`, sets.length > 0 && `Last ${setsLabel({ sets: 0, load: { kind: "none" }, setList: sets }, item.measure)}`, goal.why ?? item.cue].filter(Boolean).join(". "),
+    };
+  }
+  const recorded = (e: TrainingExercise, r?: PlannerRow): PlannerRow => ({
+    target: [], measure: e.measure ?? (e.weightLb !== undefined ? "load" : "reps"), ...r, name: e.name, sets: liftSets(e), rir: e.rir, pain: e.pain, note: e.note,
+  });
+
+  const [rows, setRows] = useState<PlannerRow[]>(() =>
+    mergeRows(firstItems, log.exercises ?? [], (e) => e.name, (item, e) => (e ? recorded(e, rowFor(item)) : rowFor(item)), (e) => recorded(e)),
+  );
+
+  /** Saves the whole record, or removes it once there's nothing left on it. */
+  function commit(patch: Partial<TrainingLog>, nextRows = rows) {
+    const exercises = writtenRows(nextRows).map((r): TrainingExercise => {
+      const s = summarizeSets(recordedSets(r), bands);
+      return { name: r.name, measure: r.measure, sets: s.sets || undefined, reps: s.reps, weightLb: s.load.kind === "lb" ? s.load.value : undefined, setList: s.setList, rir: r.rir, pain: r.pain, note: r.note || undefined };
+    });
+    const next: TrainingLog = { ...doc.current, ...patch, exercises: exercises.length ? exercises : undefined };
+    doc.current = next;
+    setLog(next);
+    setRows(nextRows);
+    const keep = exercises.length > 0 || next.distanceMi || next.durationSeconds || next.note?.trim() || next.hyrox || next.intervals || next.done;
+    save(async () => {
+      const id = doc.current.id;
+      if (keep) doc.current = { ...doc.current, id: (await db.trainingLogs.put({ ...next, id })) as number };
+      else {
+        if (id !== undefined) await db.trainingLogs.delete(id);
+        doc.current = { ...doc.current, id: undefined };
+      }
+      setLog(doc.current);
+    });
+  }
+
+  const keepList = (next: PlanItem[]) => {
+    items.current = next;
+    dayStore.set(store, next);
+  };
+  const all = Object.values(plan.lists).flat();
+  const names = [...new Set([...(["lower", "upper", "back", "neck"] as const).flatMap((l) => plan.lists[l].flatMap((i) => [i.name, ...(i.swaps ?? [])])), ...logs.flatMap((l) => (l.exercises ?? []).map((e) => e.name))])].sort();
+
+  const lifts = (
+    <SetSheet
+      rows={rows}
+      onChange={(next) => {
+        if (next.length < rows.length) keepList(items.current.filter((i) => next.some((r) => sameName(r.name, i.name))));
+        commit({}, next);
+      }}
+      bands={bands}
+      active={active}
+      onActive={onActive}
+      action={usesShoulder(type) ? "Pain?" : "Swap"}
+      swapsFor={(name) => all.find((i) => sameName(i.name, name))?.swaps ?? []}
+      onSwap={async (i, name, always) => {
+        const old = rows[i].name;
+        const next = itemFromName(name, items.current.find((x) => sameName(x.name, old)));
+        if (always && list) await editList(list, plan, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
+        keepList(items.current.map((x) => (sameName(x.name, old) ? next : x)));
+        commit({}, rows.map((r, j) => (j === i ? rowFor(next) : r)));
+      }}
+      inPlan={(name) => Boolean(list && plan.lists[list].some((x) => sameName(x.name, name)))}
+      onPlanChange={(i, keep) => list && togglePlan(list, plan, rows[i], keep)}
+      onAdd={(close) => (
+        <AddExercise
+          names={names.filter((n) => !rows.some((r) => sameName(r.name, n)))}
+          onPick={(name, timed) => {
+            const known = all.find((i) => sameName(i.name, name));
+            const item = known ?? { ...itemFromName(name), ...(timed ? { measure: "seconds" as const, min: 20, max: 30 } : {}) };
+            close();
+            keepList([...items.current, item]);
+            commit({}, [...rows, rowFor(item)]);
           }}
-          onNext={onNext}
-          onClose={() => open(null)}
         />
       )}
+    />
+  );
 
-      <Modal open={details !== null && rows[details] !== undefined} onClose={() => setDetails(null)} title={details !== null ? (byId.get(rows[details]?.exerciseId)?.name ?? "Exercise") : ""}>
-        {details !== null && rows[details] && (
-          <div className="space-y-5">
-            <div>
-              <span className="label">Pain during (0 to 10)</span>
-              <Scale value={rows[details].pain} onChange={(pain) => patchRow(details, (r) => ({ ...r, pain }))} max={10} label="Pain during exercise" danger />
-            </div>
-            <div>
-              <span className="label">Reps left in the tank (0 to 5)</span>
-              <Scale value={rows[details].rir} onChange={(rir) => patchRow(details, (r) => ({ ...r, rir }))} max={5} label="Reps in reserve" />
-            </div>
-            <Field label="Note">
-              <input className="field" value={rows[details].note ?? ""} onChange={(e) => patchRow(details, (r) => ({ ...r, note: e.target.value || undefined }))} />
-            </Field>
-            {rows[details].last.length > 0 && (
-              <p className="text-sm text-muted-foreground">
-                Last time: {setsLabel(summarizeSets(rows[details].last, settings.bands), measureOf(rows[details].exerciseId))}
-              </p>
-            )}
-            <div className="flex gap-2">
-              <Button
-                variant="danger"
-                onClick={() => {
-                  if (recordedSets(rows[details]).length && !window.confirm("Remove this exercise and its sets from this page?")) return;
-                  commit(rows.filter((_, j) => j !== details));
-                  setDetails(null);
-                }}
-              >
-                Remove
-              </Button>
-              <Button variant="primary" className="flex-1" onClick={() => setDetails(null)}>
-                Done
-              </Button>
-            </div>
-          </div>
-        )}
-      </Modal>
+  return (
+    <>
+      {kind === "run" && <RunPart plan={plan} type={type} date={date} today={today} logs={logs} log={log} extra={extra} onChange={commit} />}
+      {kind === "run" && (list || rows.length > 0) && <h3 className="label mt-5 mb-0 border-b border-foreground pb-1.5">Then neck</h3>}
+      {(kind !== "run" || list || rows.length > 0) && lifts}
+      {templates.length > 0 && !extra && kind === "strength" && !writtenRows(rows).length && (
+        <div className="flex flex-wrap gap-x-4 text-sm">
+          {templates.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="min-h-11 underline underline-offset-4"
+              onClick={() => {
+                const next = (t.exercises ?? []).map((e): PlanItem => all.find((i) => sameName(i.name, e.name)) ?? { ...itemFromName(e.name), sets: e.sets ?? 3, min: e.reps ?? 8, max: Math.max(12, e.reps ?? 0), startLb: e.weightLb });
+                keepList(next);
+                setRows(next.map(rowFor));
+              }}
+            >
+              Use template: {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {(log.id !== undefined || kind !== "strength") && (
+        <>
+          <Notes value={log.note ?? ""} onChange={(note) => commit({ note: note || undefined })} />
+          {log.intervals && <p className="mt-2 text-sm text-muted-foreground">Intervals: {log.intervals}</p>}
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-[var(--primary)]" checked={log.hyrox === true} onChange={(e) => commit({ hyrox: e.target.checked || undefined })} />
+            HYROX work
+          </label>
+        </>
+      )}
+      <SaveError failed={failed} />
+    </>
+  );
+}
 
-      <Modal open={picking} onClose={() => setPicking(false)} title="Add exercise">
-        <Picker exercises={exercises} used={new Set(rows.map((r) => r.exerciseId))} onPick={addExercise} />
-      </Modal>
+function RunPart({ plan, type, date, today, logs, log, extra, onChange }: { plan: Plan; type: TrainingType; date: string; today: string; logs: TrainingLog[]; log: TrainingLog; extra: boolean; onChange: (p: Partial<TrainingLog>) => void }) {
+  const target = extra ? null : runTarget(plan, type, date, logs.filter((l) => l.id !== log.id), today);
+  const seconds = log.durationSeconds;
+  const [min, setMin] = useState(seconds === undefined ? undefined : Math.floor(seconds / 60));
+  const [sec, setSec] = useState(seconds === undefined ? undefined : seconds % 60);
+  const pace = formatPace(log.distanceMi, log.durationSeconds);
+  const done = Boolean(log.done || log.distanceMi || log.durationSeconds);
+  const time = (m?: number, s?: number) => {
+    setMin(m);
+    setSec(s);
+    const total = (m ?? 0) * 60 + (s ?? 0);
+    onChange({ durationSeconds: total > 0 ? total : undefined });
+  };
+  const hasStats = Boolean(log.distanceMi || log.durationSeconds);
+  return (
+    <div className="py-3">
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={done}
+        className="flex min-h-12 w-full items-center gap-3 text-left"
+        onClick={() => !hasStats && onChange({ done: done ? undefined : true })}
+      >
+        <span className={cn("flex h-5 w-5 shrink-0 items-center justify-center border border-foreground", done && "bg-primary text-primary-foreground")}>{done && <Check className="h-4 w-4" strokeWidth={2.5} />}</span>
+        <span>
+          <span className="block text-[17px] font-semibold leading-snug">{target?.title ?? getTrainingType(type).label}</span>
+          {target && <span className="block text-sm text-muted-foreground">{target.detail}</span>}
+        </span>
+      </button>
+      <div className="mt-2 grid grid-cols-3 gap-4">
+        <Field label="Miles">
+          <NumberInput value={log.distanceMi} step={0.01} placeholder={target?.miles ? String(target.miles) : ""} ariaLabel="Miles" onChange={(v) => onChange({ distanceMi: v || undefined })} />
+        </Field>
+        <Field label="Minutes">
+          <NumberInput value={min} ariaLabel="Minutes" onChange={(v) => time(v, sec)} />
+        </Field>
+        <Field label="Seconds">
+          <NumberInput value={sec} ariaLabel="Seconds" onChange={(v) => time(min, v)} />
+        </Field>
+      </div>
+      {pace && <p className="mt-2 text-sm">Average {pace}</p>}
+    </div>
+  );
+}
+
+function Notes({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="mt-4 block">
+      <span className="label">Notes</span>
+      <textarea className="ruled w-full resize-none bg-transparent" rows={2} value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+const SaveError = ({ failed }: { failed: boolean }) => (
+  <p role="status" className="text-sm font-semibold text-destructive">
+    {failed && "Couldn't save. Check this device's storage."}
+  </p>
+);
+
+function AddExercise({ names, onPick }: { names: string[]; onPick: (name: string, timed: boolean) => void }) {
+  const [query, setQuery] = useState("");
+  const [timed, setTimed] = useState(false);
+  const q = query.trim();
+  const found = names.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div>
+      <input className="field" placeholder="Search, or type a new name" aria-label="Search exercises" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {q && !names.some((n) => sameName(n, q)) && (
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-[var(--primary)]" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
+            Timed hold
+          </label>
+          <Button variant="primary" onClick={() => onPick(q, timed)}>
+            Add “{q}”
+          </Button>
+        </div>
+      )}
+      <ul className="mt-2">
+        {found.map((n) => (
+          <li key={n}>
+            <button type="button" className="min-h-12 w-full border-b border-border text-left text-[15px]" onClick={() => onPick(n, false)}>
+              {n}
+            </button>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const SHORT: Record<TrainingType | "rest", string> = { lower: "Legs", speed: "Speed", upper: "Upper", medium: "Easy", back: "Back", long: "Long", other: "Other", rest: "Rest" };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function DateHeader({ date, today, marked, onGo }: { date: string; today: string; marked: Set<string>; onGo: (d: string) => void }) {
   const { y, m, d } = parseISODate(date);
   const weekday = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
   const monday = addDays(date, -weekday);
-  const nextWeek = addDays(date, 7);
   const arrow = "flex h-11 w-6 shrink-0 items-center justify-center text-muted-foreground disabled:opacity-25";
   return (
-    <header className="flex items-center gap-3 pb-4 sm:gap-6">
+    <header className="flex items-center gap-2 pb-4 sm:gap-6">
       <label className="relative w-[84px] shrink-0 cursor-pointer text-center">
         <span className="block font-display text-[52px] leading-[0.95]">{d}</span>
         <span className="block font-script text-[27px] leading-[1.1]">{MONTH_NAMES[m - 1].toLowerCase()}</span>
@@ -392,7 +644,6 @@ function DateHeader({ date, today, marked, onGo }: { date: string; today: string
           aria-label="Choose a date"
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           value={date}
-          max={today}
           onClick={(e) => e.currentTarget.showPicker?.()}
           onChange={(e) => e.target.value && onGo(e.target.value)}
         />
@@ -409,22 +660,22 @@ function DateHeader({ date, today, marked, onGo }: { date: string; today: string
               <button
                 key={dd}
                 type="button"
-                disabled={dd > today}
                 aria-current={current ? "date" : undefined}
                 aria-label={`${formatDate(dd, true)}${marked.has(dd) ? ", logged" : ""}`}
-                className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] disabled:opacity-35"
+                className="flex min-h-16 flex-col items-center justify-center gap-0.5 text-[11px]"
                 onClick={() => onGo(dd)}
               >
                 <span className="text-muted-foreground">{name.slice(0, 2)}</span>
-                <span className={cn("flex h-6 w-6 items-center justify-center rounded-full text-[13px] font-medium tabular-nums", current && "bg-primary text-primary-foreground")}>
+                <span className={cn("flex h-6 w-6 items-center justify-center rounded-full text-[13px] font-medium tabular-nums", current && "bg-primary text-primary-foreground", !current && dd === today && "ring-1 ring-foreground")}>
                   {parseISODate(dd).d}
                 </span>
+                <span className="text-[9px] sm:text-[11px]">{SHORT[plannedDay(dd).type ?? "rest"]}</span>
                 <span className={cn("h-1 w-1 rounded-full", marked.has(dd) && "bg-foreground")} />
               </button>
             );
           })}
         </div>
-        <button type="button" className={arrow} aria-label="Next week" disabled={date === today} onClick={() => onGo(nextWeek > today ? today : nextWeek)}>
+        <button type="button" className={arrow} aria-label="Next week" onClick={() => onGo(addDays(date, 7))}>
           <ChevronRight className="h-4 w-4" />
         </button>
       </nav>
@@ -464,183 +715,5 @@ function PainToday({ date }: { date: string }) {
         })}
       </div>
     </section>
-  );
-}
-
-function LoadText({ load, bands }: { load: Load; bands: Band[] }) {
-  if (load.kind === "none") return <>BW</>;
-  if (load.kind === "lb")
-    return (
-      <>
-        {load.value}
-        <span className="ml-0.5 text-[11px] font-normal">lb</span>
-      </>
-    );
-  return (
-    <span className="flex min-w-0 items-center gap-1 text-[13px]">
-      <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/20" style={{ background: bands.find((b) => b.color === load.color)?.hex }} />
-      <span className="truncate">{load.color}</span>
-    </span>
-  );
-}
-
-function ExerciseRow({
-  index,
-  row,
-  exercise,
-  bands,
-  cell,
-  typed,
-  early,
-  onTick,
-  onDetails,
-  onCell,
-}: {
-  index: number;
-  row: PlannerRow;
-  exercise?: Exercise;
-  bands: Band[];
-  cell: Cell | null;
-  typed: string | null;
-  early?: number;
-  onTick: () => void;
-  onDetails: () => void;
-  onCell: (set: number, field: "load" | "amount") => void;
-}) {
-  const measure = exercise?.measure ?? "reps";
-  const key = amountKey(measure);
-  const name = exercise?.name ?? "Unknown exercise";
-  const done = isDone(row);
-  const tooEarly = exercise?.allowedFromPhase !== undefined && early !== undefined && exercise.allowedFromPhase > early;
-
-  return (
-    <section aria-label={name} className="border-b border-foreground/60 md:grid md:grid-cols-[210px_minmax(0,1fr)]">
-      <div className="flex items-center gap-1 md:border-r md:border-border md:pr-2">
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={done}
-          aria-label={row.last.length ? `${name}: same as last time` : `${name}: start`}
-          className="-ml-2 flex h-12 w-10 shrink-0 items-center justify-center"
-          onClick={onTick}
-        >
-          <span className={cn("flex h-5 w-5 items-center justify-center border border-foreground", done && "bg-primary text-primary-foreground")}>
-            {done && <Check className="h-4 w-4" strokeWidth={2.5} />}
-          </span>
-        </button>
-        <button type="button" className="flex min-h-12 min-w-0 flex-1 items-center justify-between gap-3 text-left md:flex-col md:items-start md:justify-center md:gap-0" onClick={onDetails}>
-          <span className="min-w-0 text-[15px] font-semibold leading-tight">
-            {name}
-            {tooEarly && <span className="ml-2 whitespace-nowrap text-xs font-normal text-destructive">Phase {exercise!.allowedFromPhase}+</span>}
-          </span>
-          <span className="shrink-0 text-sm text-muted-foreground underline decoration-border underline-offset-4">{row.pain === undefined ? "Pain?" : `Pain ${row.pain}`}</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-5 border-t border-border md:border-t-0">
-        {Array.from({ length: columnCount(row) }, (_, set) => {
-          const s = row.sets[set];
-          const planned = set < row.last.length || recordedSets(row).length > 0 ? suggestion(row, set, measure) : {};
-          // Only pencil in sets that were done last time; the rest stay blank paper.
-          const grey = set < row.last.length ? planned : {};
-          const box = (field: "load" | "amount") => {
-            const active = cell?.set === set && cell.field === field;
-            const typing = active && typed !== null;
-            const value = field === "load" ? s?.load : s?.[key];
-            const ghost = field === "load" ? grey.load : grey[key];
-            const shown = value ?? ghost;
-            const unit = field === "load" ? "weight" : key;
-            const spoken = shown === undefined ? "blank" : typeof shown === "number" ? shown : loadLabel(shown);
-            return (
-              <button
-                type="button"
-                aria-label={`${name}, set ${set + 1} ${unit}: ${spoken}${value === undefined && ghost !== undefined ? " last time" : ""}`}
-                className={cn(
-                  "flex h-11 min-w-0 items-center justify-center px-1 text-[16px] tabular-nums",
-                  field === "load" && "border-b border-border/70 md:border-r md:border-b-0",
-                  value === undefined ? "text-ghost" : "font-semibold text-foreground",
-                  active && "bg-accent outline-2 -outline-offset-2 outline-foreground",
-                )}
-                onClick={() => onCell(set, field)}
-              >
-                {typing ? (
-                  typed
-                ) : shown === undefined ? (
-                  <span className="text-[11px] text-ghost">{field === "load" ? "wt" : key === "seconds" ? "sec" : "rep"}</span>
-                ) : typeof shown === "number" ? (
-                  <>
-                    {shown}
-                    {key === "seconds" && <span className="ml-0.5 text-[11px] font-normal">s</span>}
-                  </>
-                ) : (
-                  <LoadText load={shown} bands={bands} />
-                )}
-              </button>
-            );
-          };
-          return (
-            <div
-              key={set}
-              id={`set-${index}-${set}`}
-              className={cn("min-w-0 scroll-mt-40 scroll-mb-[350px]", set % 5 !== 0 && "border-l border-border", set >= 5 && "border-t border-border")}
-            >
-              <p className="border-b border-border/70 py-0.5 text-center text-[11px] text-muted-foreground">Set {set + 1}</p>
-              <div className="grid md:grid-cols-2">
-                {box("load")}
-                {box("amount")}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
-function Picker({ exercises, used, onPick }: { exercises: Exercise[]; used: Set<number>; onPick: (e: Exercise) => void }) {
-  const [query, setQuery] = useState("");
-  const [measure, setMeasure] = useState<Measure>("load");
-  const q = query.trim().toLowerCase();
-  const list = exercises.filter((e) => !e.archived && !used.has(e.id!) && e.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name));
-  const exact = exercises.some((e) => e.name.toLowerCase() === q);
-
-  async function create(category: Category) {
-    const ex: Exercise = { name: query.trim(), category, measure, archived: false };
-    const id = (await db.exercises.add(ex)) as number;
-    onPick({ ...ex, id });
-  }
-
-  return (
-    <div>
-      <input className="field" placeholder="Search, or type a new name" aria-label="Search exercises" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <ul className="mt-2">
-        {list.map((e) => (
-          <li key={e.id}>
-            <button type="button" className="flex min-h-12 w-full items-center justify-between gap-3 border-b border-border text-left text-[15px]" onClick={() => onPick(e)}>
-              {e.name} <span className="text-sm text-muted-foreground">{CATEGORY_LABELS[e.category]}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      {q && !exact && (
-        <div className="mt-5 space-y-3">
-          <p className="text-[15px]">
-            Create <strong>{query.trim()}</strong>
-          </p>
-          <label className="flex items-center gap-3 text-sm">
-            <input type="checkbox" className="h-5 w-5 accent-[var(--primary)]" checked={measure === "seconds"} onChange={(e) => setMeasure(e.target.checked ? "seconds" : "load")} />
-            It's a timed hold
-          </label>
-          <p className="label">Tap its type to add it</p>
-          <div className="flex flex-wrap gap-2">
-            {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
-              <Button key={c} onClick={() => create(c)}>
-                {CATEGORY_LABELS[c]}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }

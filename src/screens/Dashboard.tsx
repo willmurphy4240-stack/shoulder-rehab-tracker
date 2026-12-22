@@ -21,8 +21,20 @@ import {
 import { rangeLabel, timelineState, TYPICAL_MILESTONES } from "@/lib/typical-timeline";
 import { REPAIR_LABELS, ROM_FIELDS, type Milestone, type Rom, type Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { LiftCard, RaceCard } from "./RaceCard";
 
-export function Dashboard({ settings }: { settings: Settings }) {
+export function Dashboard({ settings }: { settings: Settings | null }) {
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Progress" />
+      <RaceCard />
+      <LiftCard />
+      {settings && <ShoulderProgress settings={settings} />}
+    </div>
+  );
+}
+
+function ShoulderProgress({ settings }: { settings: Settings }) {
   const today = useToday();
   const logs = useAllLogs();
   const phase = usePhaseStatus(today);
@@ -34,19 +46,21 @@ export function Dashboard({ settings }: { settings: Settings }) {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Progress"
-        subtitle={
-          day >= 0
-            ? `Day ${day}, week ${wd!.week}${months > 0 ? `, ${months} month${months === 1 ? "" : "s"}` : ""}. ${REPAIR_LABELS[settings.repairType]} repair, ${settings.side} side`
-            : `${-day} days until surgery`
-        }
+      <Card
+        title="Shoulder"
         action={
           <Link to="/summary" className="shrink-0 py-2 text-sm font-semibold underline underline-offset-4">
             PT summary
           </Link>
         }
-      />
+      >
+        <p className="text-sm text-muted-foreground">
+          {
+          day >= 0
+            ? `Day ${day}, week ${wd!.week}${months > 0 ? `, ${months} month${months === 1 ? "" : "s"}` : ""}. ${REPAIR_LABELS[settings.repairType]} repair, ${settings.side} side`
+            : `${-day} days until surgery`}
+        </p>
+      </Card>
       {demo && (
         <div className="flex items-center justify-between gap-3 border border-border px-3 py-2 text-sm">
           <span>Includes example logs.</span>
@@ -374,7 +388,7 @@ function ExerciseProgressCard({ settings, logs }: { settings: Settings; logs: Lo
 
   return (
     <Card
-      title="By exercise"
+      title="PT exercises"
       label="Per-exercise progress"
       action={
         used.length > 0 && (

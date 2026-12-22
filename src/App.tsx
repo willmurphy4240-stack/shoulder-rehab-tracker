@@ -1,6 +1,6 @@
 import { Settings as SettingsIcon } from "lucide-react";
 import { useEffect } from "react";
-import { HashRouter, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
+import { HashRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
 import { useSettings } from "@/hooks";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -8,8 +8,9 @@ import { Checkin } from "@/screens/Checkin";
 import { Dashboard } from "@/screens/Dashboard";
 import { DayPage } from "@/screens/DayPage";
 import { History } from "@/screens/History";
+import { HyroxProgress } from "@/screens/HyroxProgress";
 import { Library } from "@/screens/Library";
-import { SettingsScreen } from "@/screens/SettingsScreen";
+import { BackupScreen, SettingsScreen } from "@/screens/SettingsScreen";
 import { Setup } from "@/screens/Setup";
 import { Summary } from "@/screens/Summary";
 
@@ -55,18 +56,21 @@ function Layout() {
   );
 }
 
-function AppRoutes({ settings }: { settings: Settings }) {
+function AppRoutes({ settings }: { settings: Settings | null }) {
+  const needsSetup = <Navigate to="/shoulder" replace />;
   return (
     <Routes>
-      <Route path="/summary" element={<Summary settings={settings} />} />
+      <Route path="/summary" element={settings ? <Summary settings={settings} /> : needsSetup} />
       <Route element={<Layout />}>
         <Route index element={<DayPage settings={settings} />} />
         <Route path="progress" element={<Dashboard settings={settings} />} />
-        <Route path="checkin" element={<Checkin settings={settings} />} />
+        <Route path="hyrox" element={<HyroxProgress />} />
         <Route path="history" element={<History settings={settings} />} />
-        <Route path="exercises" element={<Library />} />
-        <Route path="settings" element={<SettingsScreen settings={settings} />} />
-        <Route path="*" element={<DayPage settings={settings} />} />
+        <Route path="shoulder" element={settings ? <Navigate to="/" replace /> : <Setup />} />
+        <Route path="checkin" element={settings ? <Checkin settings={settings} /> : needsSetup} />
+        <Route path="exercises" element={settings ? <Library /> : needsSetup} />
+        <Route path="settings" element={settings ? <SettingsScreen settings={settings} /> : <BackupScreen />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );
@@ -82,7 +86,6 @@ export default function App() {
   }, [night]);
 
   if (settings === undefined) return null;
-  if (settings === null) return <Setup />;
   return (
     <HashRouter>
       <AppRoutes settings={settings} />

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { db } from "@/lib/db";
 import { todayInAppZone, type ISODate } from "@/lib/dates";
 import { phaseStatus } from "@/lib/phases";
+import { DEFAULT_PLAN } from "@/lib/plan";
 
 /** Today's date in America/Chicago; refreshes when the app is reopened or the clock passes midnight. */
 export function useToday(): ISODate {
@@ -24,6 +25,11 @@ export function useToday(): ISODate {
 /** undefined while loading, null when setup hasn't been done. */
 export function useSettings() {
   return useLiveQuery(async () => (await db.settings.get("settings")) ?? null, []);
+}
+
+/** The weekly plan: the saved one, or the default until something is changed. */
+export function usePlan() {
+  return useLiveQuery(async () => (await db.plan.get("plan")) ?? DEFAULT_PLAN, []);
 }
 
 export function usePhaseStatus(today: ISODate) {

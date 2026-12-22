@@ -1,0 +1,249 @@
+import { addDays, daysBetween, type ISODate } from "./dates";
+import { trainingWeek, type TrainingExercise, type TrainingLog, type TrainingType } from "./training";
+import type { Load, Measure, SetRecord } from "./types";
+
+/** One exercise in the weekly plan. */
+export interface PlanItem {
+  name: string;
+  measure: Measure;
+  sets: number;
+  /** Rep (or second) range. Reach the top on every set, then add weight. */
+  min: number;
+  max: number;
+  /** How much to add, in lb */
+  step: number;
+  startLb?: number;
+  cue?: string;
+  /** Stand-ins when the equipment isn't there */
+  swaps?: string[];
+}
+
+export type PtKind = "strength" | "mobility";
+export type PlanList = "lower" | "upper" | "back" | "neck" | "ptStrength" | "ptMobility";
+
+export interface Plan {
+  id: "plan";
+  race: { name: string; date: ISODate; miles: number; goalSeconds: number };
+  /** The longest recent run and when that was entered. Counts like a logged run for 30 days. */
+  longestRunMi: number;
+  longestRunDate: ISODate;
+  lists: Record<PlanList, PlanItem[]>;
+}
+
+const lift = (name: string, sets: number, min: number, max: number, step: number, more: Partial<PlanItem> = {}): PlanItem => ({
+  name, measure: "load", sets, min, max, step, ...more,
+});
+
+export const DEFAULT_PLAN: Plan = {
+  id: "plan",
+  race: { name: "Bearathon", date: "2027-03-20", miles: 13.1, goalSeconds: 2 * 3600 },
+  longestRunMi: 5,
+  longestRunDate: "2026-12-19",
+  lists: {
+    lower: [
+      lift("Belt squat", 3, 5, 8, 10, { cue: "Leave 2 reps in the tank", swaps: ["Leg press", "Smith machine squat", "Pendulum squat", "Goblet squat"] }),
+      lift("Hack squat", 2, 8, 12, 10, { cue: "Leave 1 or 2 reps", swaps: ["Leg press", "Smith machine squat", "Bulgarian split squat"] }),
+      lift("Walking lunges", 2, 10, 12, 5, { cue: "Reps are per leg", swaps: ["Bulgarian split squat", "Reverse lunges", "Step-ups"] }),
+      lift("Seated leg curl", 2, 8, 12, 5, { cue: "Leave 1 rep", swaps: ["Lying leg curl", "Romanian deadlift"] }),
+      lift("Cable crunch", 3, 10, 15, 5, { swaps: ["Machine crunch", "Decline sit-up", "Dead bug"] }),
+    ],
+    upper: [
+      lift("Dumbbell bench", 4, 8, 12, 2.5, {
+        startLb: 20,
+        cue: "Palms facing in, elbows stop level with your body. Leave 2 or 3 reps",
+        swaps: ["Push-ups", "Machine chest press", "Floor press"],
+      }),
+      lift("Single-arm triceps pulldown", 3, 10, 15, 2.5, { cue: "Reps are per arm", swaps: ["Rope pushdown"] }),
+      lift("Single-arm cable lateral raise", 3, 12, 20, 2.5, { cue: "Stop at shoulder height. Leave 2 reps", swaps: ["Dumbbell lateral raise", "Machine lateral raise"] }),
+      { name: "Reverse crunch", measure: "reps", sets: 3, min: 10, max: 20, step: 0, swaps: ["Dead bug", "Cable crunch"] },
+    ],
+    back: [
+      lift("Single-arm cable row", 3, 8, 12, 5, { cue: "Reps are per arm. Leave 1 or 2", swaps: ["Chest-supported row", "Machine row"] }),
+      lift("Single-arm lat pulldown", 3, 8, 12, 5, { cue: "Pull in front, never behind the neck. Leave 2 reps", swaps: ["Neutral-grip pulldown", "Half-kneeling cable pulldown"] }),
+      lift("Dumbbell curl", 3, 8, 12, 2.5, { cue: "Leave 2 reps", swaps: ["Cable curl", "Hammer curl"] }),
+      lift("Pallof press", 3, 10, 15, 5, { cue: "Reps are per side", swaps: ["Cable crunch", "Dead bug"] }),
+    ],
+    neck: [
+      lift("Neck curl", 2, 15, 20, 2.5, { cue: "Slow and light. Stop for pain or tingling", swaps: ["Neck flexion, hand resistance"] }),
+      lift("Neck extension", 2, 15, 20, 2.5, { cue: "Slow and light. Stop for pain or tingling", swaps: ["Neck extension, hand resistance"] }),
+    ],
+    ptStrength: [
+      lift("Band external rotation", 3, 12, 15, 0),
+      lift("Side-lying external rotation", 3, 10, 12, 0),
+      { name: "Prone Y raises", measure: "reps", sets: 3, min: 10, max: 12, step: 0 },
+      lift("Serratus punch", 3, 12, 15, 0),
+    ],
+    ptMobility: [
+      { name: "Table slides", measure: "reps", sets: 2, min: 10, max: 10, step: 0, cue: "Hold the end for a breath" },
+      { name: "Cane flexion", measure: "reps", sets: 2, min: 10, max: 10, step: 0, cue: "Hold the end for a breath" },
+      lift("Band internal rotation", 2, 15, 15, 0, { cue: "Light" }),
+      { name: "Prone T raises", measure: "reps", sets: 2, min: 12, max: 12, step: 0, cue: "Light" },
+    ],
+  },
+};
+
+export const LIST_FOR: Partial<Record<TrainingType, PlanList>> = {
+  lower: "lower", upper: "upper", back: "back", speed: "neck", medium: "neck",
+};
+
+/** Lifts where shoulder pain should steer the weight. */
+export const usesShoulder = (type: TrainingType) => type === "upper" || type === "back";
+
+/** PT runs two days on, one off from Monday, and starts over on Thursday. */
+const PT_WEEK: Array<PtKind | null> = ["strength", "mobility", null, "strength", "mobility", null, null];
+
+export function plannedDay(date: ISODate): { type: TrainingType | null; pt: PtKind | null } {
+  const i = trainingWeek(date).findIndex((d) => d.date === date);
+  return { type: trainingWeek(date)[i].plan?.id ?? null, pt: PT_WEEK[i] };
+}
+
+// ---- The race block: 13 weeks, counted back from race week ----
+
+export const BLOCK_WEEKS = 13;
+const LIGHT_WEEKS = [5, 9, 12, 13];
+const COURSE_WEEK = 11;
+
+/** 1 to 13 inside the block, null outside it. */
+export function blockWeek(plan: Plan, date: ISODate): number | null {
+  const n = BLOCK_WEEKS - daysBetween(trainingWeek(date)[0].date, trainingWeek(plan.race.date)[0].date) / 7;
+  return n >= 1 && n <= BLOCK_WEEKS ? n : null;
+}
+
+export function isLightWeek(plan: Plan, date: ISODate): boolean {
+  const w = blockWeek(plan, date);
+  return w !== null && LIGHT_WEEKS.includes(w);
+}
+
+const SPEED: string[] = [
+  "5 × 400 m at 8:20/mi, 90 sec easy between",
+  "6 × 400 m at 8:20/mi, 90 sec easy between",
+  "6 × 1 min uphill hard, walk or jog down",
+  "5 × 800 m at 8:25/mi, 2 min easy between",
+  "4 × 400 m at 8:20/mi, 2 min easy between",
+  "3 × 1 mile at 8:45/mi, 2 min easy between",
+  "8 × 1 min uphill hard, walk or jog down",
+  "2 × 2 miles at 9:00/mi, 3 min easy between",
+  "5 × 400 m at 8:20/mi, 2 min easy between",
+  "4 × 1 mile at 8:45/mi, 2 min easy between",
+  "4 miles straight at race pace, 9:05 to 9:10/mi",
+  "3 × 1 mile at race pace, 2 min easy between",
+  "4 × 400 m at race pace. Stay fresh",
+];
+const EASY_MILES = [3, 3, 3.5, 4, 3, 4, 4, 4.5, 3, 5, 4, 3, 2];
+
+const quarter = (n: number) => Math.floor(n * 4 + 1e-9) / 4;
+
+/**
+ * This block's long run for a week. Each one is at most 10% longer than the
+ * longest run in the 30 days before it, using logged runs first and assuming
+ * the plan is followed for weeks still to come.
+ */
+export function longRunMiles(plan: Plan, week: number, logs: readonly TrainingLog[], today: ISODate): number {
+  const raceSaturday = trainingWeek(plan.race.date)[5].date;
+  const saturday = (w: number) => addDays(raceSaturday, (w - BLOCK_WEEKS) * 7);
+  const target = saturday(week);
+  const runs = logs
+    .filter((l) => l.distanceMi && l.date < target && l.date <= today)
+    .map((l) => ({ date: l.date, mi: l.distanceMi! }));
+  runs.push({ date: plan.longestRunDate, mi: plan.longestRunMi });
+  let planned = plan.longestRunMi;
+  for (let w = 1; w <= week; w++) {
+    const sat = saturday(w);
+    if (sat < today && w !== week) continue; // what actually happened is in the logs
+    const recent = runs.filter((r) => r.date < sat && daysBetween(r.date, sat) <= 30).map((r) => r.mi);
+    const longest = recent.length ? Math.max(...recent) : plan.longestRunMi;
+    if (w === BLOCK_WEEKS) planned = plan.race.miles;
+    else if (w === 12) planned = quarter(Math.min(longest * 0.6, 8));
+    else if (w === 5 || w === 9) planned = quarter(longest * 0.75);
+    else planned = Math.min(recent.length ? Math.max(quarter(longest * 1.1), quarter(longest)) : quarter(longest), plan.race.miles);
+    runs.push({ date: sat, mi: planned });
+  }
+  return planned;
+}
+
+export interface RunTarget {
+  title: string;
+  detail: string;
+  miles?: number;
+}
+
+export function runTarget(plan: Plan, type: TrainingType, date: ISODate, logs: readonly TrainingLog[], today: ISODate): RunTarget | null {
+  const w = blockWeek(plan, date);
+  if (w === null) return null;
+  if (type === "speed") return { title: SPEED[w - 1], detail: "Jog 1 mile before and after." };
+  if (type === "medium") return { title: `${EASY_MILES[w - 1]} miles easy`, detail: "Slow enough to talk in full sentences, about 10:15 to 11:15/mi.", miles: EASY_MILES[w - 1] };
+  if (type !== "long") return null;
+  const miles = longRunMiles(plan, w, logs, today);
+  if (w === BLOCK_WEEKS)
+    return { title: `${plan.race.name}, ${plan.race.miles} miles, 7:00 AM`, detail: "Goal 9:09/mi average. Go by effort up the hills and take the time back on the flats.", miles };
+  if (w === COURSE_WEEK)
+    return { title: `${plan.race.name} route in Waco`, detail: `Run ${miles} miles of it easy${miles < plan.race.miles ? ", then walk the rest" : ""}. Learn the Cameron Park hills.`, miles };
+  const detail = w === 10 ? "Easy, then the last 2 miles at 9:09." : w >= 6 && w !== 12 ? "Easy pace on the hilliest route you can find." : "Easy pace. Walk breaks are fine.";
+  return { title: `${miles} miles easy`, detail, miles };
+}
+
+// ---- Lifting targets ----
+
+export interface Target {
+  sets: SetRecord[];
+  why?: string;
+}
+
+const blank = (item: PlanItem, n: number, load?: Load): SetRecord[] =>
+  Array.from({ length: n }, () => ({ ...(load ? { load } : {}), [item.measure === "seconds" ? "seconds" : "reps"]: item.min }));
+
+/**
+ * Today's numbers from last time's. Hit the top of the range on every set and
+ * the weight goes up; otherwise aim for one more rep. Pain of 4 or more takes
+ * a step back, and light weeks drop a set.
+ */
+export function nextTarget(item: PlanItem, last: { sets: SetRecord[]; pain?: number } | undefined, light: boolean): Target {
+  const n = light ? Math.max(1, item.sets - 1) : item.sets;
+  if (!last?.sets.length)
+    return { sets: blank(item, n, item.startLb !== undefined ? { kind: "lb", value: item.startLb } : undefined), why: item.startLb === undefined && item.measure === "load" ? "First time: pick a weight you could do 2 more reps with" : undefined };
+
+  const key = item.measure === "seconds" ? "seconds" : "reps";
+  const from = Array.from({ length: n }, (_, i) => last.sets[i] ?? last.sets[last.sets.length - 1]);
+  const shift = (load: Load | undefined, by: number): Load | undefined =>
+    load?.kind === "lb" ? { kind: "lb", value: Math.max(0, load.value + by) } : load;
+  const make = (by: number, amount: (s: SetRecord) => number) => from.map((s) => ({ ...(s.load ? { load: shift(s.load, by) } : {}), [key]: amount(s) }));
+
+  if (last.pain !== undefined && last.pain >= 4) return { sets: make(-item.step, () => item.min), why: `Pain was ${last.pain} last time, so go lighter` };
+  if (light) return { sets: make(0, () => item.min), why: "Light week: one less set, same weight" };
+  const full = last.sets.length >= item.sets && last.sets.every((s) => (s[key] ?? 0) >= item.max);
+  if (full && item.step > 0 && last.sets.every((s) => s.load?.kind === "lb")) return { sets: make(item.step, () => item.min), why: `Up ${item.step} lb: you hit ${item.max} on every set` };
+  return { sets: make(0, (s) => Math.min(item.max, Math.max(item.min, (s[key] ?? item.min - 1) + 1))) };
+}
+
+/** A logged lift's sets; logs from earlier versions expand to identical sets. */
+export function liftSets(e: TrainingExercise): SetRecord[] {
+  if (e.setList) return e.setList;
+  if (e.sets === undefined && e.reps === undefined && e.weightLb === undefined) return [];
+  return Array.from({ length: e.sets ?? 1 }, () => ({
+    ...(e.weightLb !== undefined ? { load: { kind: "lb" as const, value: e.weightLb } } : {}),
+    ...(e.reps !== undefined ? { reps: e.reps } : {}),
+  }));
+}
+
+export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** The most recent time a lift was done before this page, passing over light weeks when there's an earlier full one. */
+export function lastLift(plan: Plan, name: string, logs: readonly TrainingLog[], date: ISODate, excludeId?: number): TrainingExercise | undefined {
+  const found = logs
+    .filter((l) => l.date <= date && l.id !== excludeId)
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.id ?? 0) - (a.id ?? 0))
+    .flatMap((l) => (l.exercises ?? []).filter((e) => sameName(e.name, name) && liftSets(e).length > 0).map((e) => ({ e, light: isLightWeek(plan, l.date) })));
+  return (found.find((f) => !f.light) ?? found[0])?.e;
+}
+
+export function liftProgress(name: string, logs: readonly TrainingLog[]) {
+  return logs
+    .flatMap((l) => (l.exercises ?? []).filter((e) => sameName(e.name, name)).map((e) => ({ date: l.date, sets: liftSets(e) })))
+    .filter((p) => p.sets.length)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(({ date, sets }) => {
+      const loads = sets.flatMap((s) => (s.load?.kind === "lb" ? [s.load.value] : []));
+      const amounts = sets.flatMap((s) => s.reps ?? s.seconds ?? []);
+      return { date, load: loads.length ? Math.max(...loads) : null, reps: amounts.length ? Math.max(...amounts) : null };
+    });
+}

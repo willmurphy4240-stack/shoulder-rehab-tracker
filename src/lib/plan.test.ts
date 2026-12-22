@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { addDays } from "./dates";
+import { blockWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, longRunMiles, nextTarget, plannedDay, runTarget, type PlanItem } from "./plan";
+import type { TrainingLog } from "./training";
+import type { SetRecord } from "./types";
+
+const TODAY = "2026-12-22";
+const lb = (value: number, reps: number): SetRecord => ({ load: { kind: "lb", value }, reps });
+const bench = plan.lists.upper[0];
+
+describe("the week", () => {
+  it("matches the split, with PT two days on and one off", () => {
+    const days = Array.from({ length: 7 }, (_, i) => plannedDay(addDays("2026-12-21", i)));
+    expect(days.map((d) => d.type)).toEqual(["lower", "speed", "upper", "medium", "back", "long", null]);
+    expect(days.map((d) => d.pt)).toEqual(["strength", "mobility", null, "strength", "mobility", null, null]);
+  });
+  it("counts 13 weeks to race day", () => {
+    expect(blockWeek(plan, "2026-12-21")).toBe(1);
+    expect(blockWeek(plan, "2027-03-20")).toBe(13);
+    expect(blockWeek(plan, "2027-03-22")).toBeNull();
+    expect(isLightWeek(plan, "2027-01-18")).toBe(true);
+  });
+});
+
+describe("long runs", () => {
+  const saved = (mi: number) => ({ ...plan, longestRunMi: mi });
+  const all = (logs: TrainingLog[], p = plan, today = TODAY) => Array.from({ length: 13 }, (_, i) => longRunMiles(p, i + 1, logs, today));
+  it("never jumps more than 10% past the longest recent run before race day", () => {
+    for (const start of [2, 3, 5, 6.5, 8, 11]) {
+      const miles = all([], saved(start));
+      for (let i = 0; i < 12; i++) expect(miles[i]).toBeLessThanOrEqual(Math.max(...(i < 4 ? [start] : []), ...miles.slice(Math.max(0, i - 4), i)) * 1.1 + 1e-9);
+      expect(Math.max(...miles)).toBeLessThanOrEqual(13.1);
+      expect(miles[12]).toBe(13.1);
+    }
+  });
+  it("builds from 5 miles", () => {
+    expect(all([])).toEqual([5.5, 6, 6.5, 7, 5.25, 7.5, 8.25, 9, 6.75, 9.75, 10.5, 6.25, 13.1]);
+  });
+  it("adjusts to what was really run", () => {
+    const logs: TrainingLog[] = [{ date: "2026-12-19", type: "long", distanceMi: 8 }];
+    expect(all(logs)[0]).toBe(8.75);
+    const missed: TrainingLog[] = [{ date: "2027-01-16", type: "long", distanceMi: 4 }];
+    expect(longRunMiles(plan, 6, missed, "2027-01-26")).toBe(4.25);
+  });
+  it("isn't cut short by logging a shorter speed day", () => {
+    const speed: TrainingLog[] = [{ date: "2026-12-22", type: "speed", distanceMi: 3.5 }];
+    expect(all(speed)).toEqual(all([]));
+  });
+  it("puts the course run two weeks out", () => {
+    expect(runTarget(plan, "long", "2027-03-06", [], TODAY)?.title).toContain("Bearathon route");
+  });
+});
+
+describe("nextTarget", () => {
+  it("starts dumbbell bench at 20 lb for 4 sets", () => {
+    expect(nextTarget(bench, undefined, false).sets).toEqual(Array(4).fill(lb(20, 8)));
+  });
+  it("adds a rep until the top of the range, then weight", () => {
+    expect(nextTarget(bench, { sets: [lb(20, 12), lb(20, 11), lb(20, 10), lb(20, 9)] }, false).sets.map((s) => s.reps)).toEqual([12, 12, 11, 10]);
+    const up = nextTarget(bench, { sets: Array(4).fill(lb(20, 12)) }, false);
+    expect(up.sets).toEqual(Array(4).fill(lb(22.5, 8)));
+  });
+  it("doesn't add weight after a short session", () => {
+    expect(nextTarget(bench, { sets: [lb(20, 12)] }, false).sets).toEqual(Array(4).fill(lb(20, 12)));
+  });
+  it("keeps different weights per set", () => {
+    const item: PlanItem = { ...bench, sets: 2 };
+    expect(nextTarget(item, { sets: [lb(30, 12), lb(25, 12)] }, false).sets).toEqual([lb(32.5, 8), lb(27.5, 8)]);
+  });
+  it("backs off for pain, even in a light week", () => {
+    expect(nextTarget(bench, { sets: Array(4).fill(lb(25, 12)), pain: 4 }, false).sets).toEqual(Array(4).fill(lb(22.5, 8)));
+    expect(nextTarget(bench, { sets: Array(4).fill(lb(25, 12)), pain: 5 }, true).sets).toEqual(Array(3).fill(lb(22.5, 8)));
+  });
+  it("drops a set in a light week", () => {
+    expect(nextTarget(bench, { sets: Array(4).fill(lb(25, 12)) }, true).sets).toEqual(Array(3).fill(lb(25, 8)));
+  });
+});
+
+describe("lastLift", () => {
+  it("reads older logs and skips light weeks", () => {
+    const logs: TrainingLog[] = [
+      { id: 1, date: "2027-01-13", type: "upper", exercises: [{ name: "dumbbell bench ", sets: 4, reps: 10, weightLb: 25 }] },
+      { id: 2, date: "2027-01-20", type: "upper", exercises: [{ name: "Dumbbell bench", setList: [lb(25, 8)] }] },
+    ];
+    expect(lastLift(plan, "Dumbbell bench", logs, "2027-01-27")?.reps).toBe(10);
+  });
+});

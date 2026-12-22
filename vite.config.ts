@@ -4,12 +4,9 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// Served from https://<user>.github.io/shoulder-rehab-tracker/ in production.
-const PAGES_BASE = '/shoulder-rehab-tracker/'
-
-// https://vite.dev/config/
-export default defineConfig(({ command }) => ({
-  base: command === 'build' ? PAGES_BASE : '/',
+// GitHub Pages builds set a subpath; FreeMilk serves the build from the root.
+export default defineConfig({
+  base: process.env.PAGES_BASE ?? '/',
   plugins: [
     react(),
     tailwindcss(),
@@ -31,7 +28,7 @@ export default defineConfig(({ command }) => ({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,ttf}'],
       },
     }),
   ],
@@ -40,4 +37,4 @@ export default defineConfig(({ command }) => ({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
-}))
+})

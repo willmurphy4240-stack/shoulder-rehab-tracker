@@ -31,7 +31,7 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
       <PageHeader title="Settings" subtitle="Everything is stored only on this device." />
 
       <Link to="/exercises" className="flex min-h-14 items-center justify-between border-t-[1.5px] border-foreground font-semibold">
-        Exercise list <span className="text-sm font-normal text-muted-foreground underline underline-offset-4">Edit</span>
+        PT exercise list <span className="text-sm font-normal text-muted-foreground underline underline-offset-4">Edit</span>
       </Link>
 
       <Card title="Surgery details">
@@ -58,8 +58,8 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
               {settings.theme === "night" ? "Use white paper" : "Use black paper"}
             </Button>
           </div>
-          <Field label="Weekly session target">
-            <NumberInput value={settings.weeklyTarget} min={1} onChange={(v) => v && v > 0 && update({ weeklyTarget: v })} ariaLabel="Weekly session target" />
+          <Field label="Weekly PT session target">
+            <NumberInput value={settings.weeklyTarget} min={1} onChange={(v) => v && v > 0 && update({ weeklyTarget: v })} ariaLabel="Weekly PT session target" />
           </Field>
         </div>
       </Card>
@@ -200,7 +200,20 @@ function BandEditor({ bands, onChange }: { bands: Band[]; onChange: (b: Band[]) 
   );
 }
 
-function DataCard({ today }: { today: string }) {
+export function BackupScreen() {
+  const today = useToday();
+  return (
+    <>
+      <PageHeader title="Settings" subtitle="Everything is stored only on this device." />
+      <Link to="/shoulder" className="flex min-h-14 items-center border-t-[1.5px] border-foreground font-semibold underline underline-offset-4">
+        Set up shoulder tracking
+      </Link>
+      <DataCard today={today} showRehab={false} />
+    </>
+  );
+}
+
+function DataCard({ today, showRehab = true }: { today: string; showRehab?: boolean }) {
   const demo = useLiveQuery(() => hasDemoData(db), []);
   const fileRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -227,11 +240,13 @@ function DataCard({ today }: { today: string }) {
       const parsed = JSON.parse(await file.text());
       const error = validateBackup(parsed);
       if (error) return setMessage(error);
-      const n = parsed.data.sessions.length;
       const when = new Date(parsed.exportedAt).toLocaleString();
-      if (!window.confirm(`Replace everything on this device with this backup?\n\nBackup from ${when}, ${n} sessions.\n\nThis can't be undone.`)) return;
+      const legacy = parsed.version === 1;
+      const count = `${parsed.data.sessions.length} rehab sessions${legacy ? "" : `, ${parsed.data.trainingLogs.length} workouts, ${parsed.data.trainingTemplates.length} templates`}`;
+      const warning = legacy ? "Replace shoulder data? Your training journal will stay as it is." : "Replace shoulder and training data on this device?";
+      if (!window.confirm(`${warning}\n\nBackup from ${when}: ${count}.\n\nThis can't be undone.`)) return;
       await restoreBackup(db, parsed);
-      setMessage(`Restored ${n} sessions from the backup.`);
+      setMessage(`Restored ${count} from the backup.`);
     } catch {
       setMessage("Couldn't read that file. Pick a .json backup made by this app.");
     }
@@ -246,12 +261,14 @@ function DataCard({ today }: { today: string }) {
         <Button onClick={() => fileRef.current?.click()}>
           <Upload className="h-4 w-4" /> Restore from backup
         </Button>
-        <Button onClick={exportCsv}>
-          <Download className="h-4 w-4" /> Export logs (CSV)
-        </Button>
-        <Link to="/summary" className="inline-flex min-h-11 items-center justify-center gap-2 border border-foreground/60 px-4 text-sm font-semibold">
-          <Printer className="h-4 w-4" /> 2-week PT summary
-        </Link>
+        {showRehab && <>
+          <Button onClick={exportCsv}>
+            <Download className="h-4 w-4" /> Export logs (CSV)
+          </Button>
+          <Link to="/summary" className="inline-flex min-h-11 items-center justify-center gap-2 border border-foreground/60 px-4 text-sm font-semibold">
+            <Printer className="h-4 w-4" /> 2-week PT summary
+          </Link>
+        </>}
       </div>
       <input
         ref={fileRef}
@@ -269,7 +286,7 @@ function DataCard({ today }: { today: string }) {
         To see your phone's logs on your laptop: tap Back up on the phone and save the file to OneDrive (or email it to
         yourself), then open this app on the laptop and tap Restore. Restoring replaces what's on that device.
       </p>
-      {demo && (
+      {showRehab && demo && (
         <Button variant="danger" className="mt-4 w-full" onClick={() => clearDemoData(db)}>
           <Trash2 className="h-4 w-4" /> Clear example data
         </Button>

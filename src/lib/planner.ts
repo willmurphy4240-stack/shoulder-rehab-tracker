@@ -1,17 +1,20 @@
-import { entrySets, summarizeSets } from "./stats";
-import type { DraftEntry } from "./db";
-import type { Band, Entry, Measure, SetRecord } from "./types";
+import type { Measure, SetRecord } from "./types";
 
 /** Set columns across the page, like a printed log. */
 export const COLUMNS = 5;
 const DEFAULT_SETS = 3;
 
 export interface PlannerRow {
-  exerciseId: number;
+  name: string;
+  measure: Measure;
+  /** The rehab library's id, for PT exercises */
+  exerciseId?: number;
   /** What's been recorded, by set column. Blank columns are empty objects. */
   sets: SetRecord[];
-  /** Last time's sets, shown in grey */
-  last: SetRecord[];
+  /** Today's numbers to aim for, shown in grey */
+  target: SetRecord[];
+  /** The line under the name: the goal and last time */
+  hint?: string;
   rir?: number;
   pain?: number;
   note?: string;
@@ -31,27 +34,31 @@ const isRecorded = (s: SetRecord | undefined) =>
 
 export const recordedSets = (row: PlannerRow) => row.sets.filter(isRecorded);
 
-/** Sets the page expects: as many as last time, or three for something new. */
-export const expectedSets = (row: PlannerRow) => row.last.length || DEFAULT_SETS;
+/** Sets the page expects: as many as planned, or three for something new. */
+export const expectedSets = (row: PlannerRow) => row.target.length || DEFAULT_SETS;
+
+/** Whether one tap can fill the row: every set needs an amount, and a weight if it uses one. */
+export const canFill = (row: PlannerRow) =>
+  row.target.length > 0 && row.target.every((s) => s[amountKey(row.measure)] !== undefined && (row.measure !== "load" || s.load !== undefined));
 
 export const isDone = (row: PlannerRow) => recordedSets(row).length >= expectedSets(row);
 
 /** Columns to draw: always full rows of five, with a spare row once five are used. */
 export function columnCount(row: PlannerRow): number {
   const lastUsed = row.sets.reduce((n, s, i) => (isRecorded(s) ? i + 1 : n), 0);
-  const need = Math.max(row.last.length, lastUsed >= COLUMNS && lastUsed % COLUMNS === 0 ? lastUsed + 1 : lastUsed, 1);
+  const need = Math.max(row.target.length, lastUsed >= COLUMNS && lastUsed % COLUMNS === 0 ? lastUsed + 1 : lastUsed, 1);
   return Math.ceil(need / COLUMNS) * COLUMNS;
 }
 
 /**
- * The grey value for a blank cell: last time's value for that set, unless the
+ * The grey value for a blank cell: the target for that set, unless the
  * weight was changed on the previous set today, which then carries forward.
  */
-export function suggestion(row: PlannerRow, set: number, measure: Measure): SetRecord {
-  const key = amountKey(measure);
+export function suggestion(row: PlannerRow, set: number): SetRecord {
+  const key = amountKey(row.measure);
   const prev = set > 0 ? row.sets[set - 1] : undefined;
-  const last = row.last[set];
-  const changed = prev?.load !== undefined && JSON.stringify(prev.load) !== JSON.stringify(row.last[set - 1]?.load);
+  const last = row.target[set];
+  const changed = prev?.load !== undefined && JSON.stringify(prev.load) !== JSON.stringify(row.target[set - 1]?.load);
   return {
     load: changed ? prev!.load : (last?.load ?? prev?.load),
     [key]: last?.[key] ?? prev?.[key],
@@ -59,13 +66,13 @@ export function suggestion(row: PlannerRow, set: number, measure: Measure): SetR
 }
 
 /** Where "Next" goes. Bodyweight and timed exercises skip the weight box. */
-export function nextCell(rows: PlannerRow[], cell: Cell, measureOf: (exerciseId: number) => Measure): Cell | null {
+export function nextCell(rows: PlannerRow[], cell: Cell): Cell | null {
   const row = rows[cell.row];
   if (cell.field === "load") return { ...cell, field: "amount" };
   const firstField = (i: number, set: number): CellField => {
     const usesLoad = (s?: SetRecord) => s?.load !== undefined && s.load.kind !== "none";
     const r = rows[i];
-    return measureOf(r.exerciseId) === "load" || usesLoad(r.last[set]) || usesLoad(r.sets[set - 1]) ? "load" : "amount";
+    return r.measure === "load" || usesLoad(r.target[set]) || usesLoad(r.sets[set - 1]) ? "load" : "amount";
   };
   if (cell.set + 1 < expectedSets(row)) return { row: cell.row, set: cell.set + 1, field: firstField(cell.row, cell.set + 1) };
   for (let i = cell.row + 1; i < rows.length; i++) {
@@ -76,35 +83,15 @@ export function nextCell(rows: PlannerRow[], cell: Cell, measureOf: (exerciseId:
   return null;
 }
 
-/** Fills every blank box with last time's values, keeping anything already recorded. */
-export function fillFromLast(row: PlannerRow): PlannerRow {
-  const n = Math.max(row.last.length, row.sets.length);
-  return { ...row, sets: Array.from({ length: n }, (_, i) => ({ ...row.last[i], ...row.sets[i] })) };
+/** Fills every blank box with the target, keeping anything already recorded. */
+export function fillFromTarget(row: PlannerRow): PlannerRow {
+  const n = Math.max(row.target.length, row.sets.length);
+  return { ...row, sets: Array.from({ length: n }, (_, i) => ({ ...row.target[i], ...row.sets[i] })) };
 }
 
-export function rowFromEntry(entry: Entry, last?: Entry): PlannerRow {
-  return {
-    exerciseId: entry.exerciseId,
-    sets: entrySets(entry),
-    last: last ? entrySets(last) : [],
-    rir: entry.rir,
-    pain: entry.pain,
-    note: entry.note,
-  };
-}
-
-/** Rows with something written on them, ready to save. */
-export function toEntries(rows: PlannerRow[], bands: Band[]): DraftEntry[] {
-  return rows
-    .filter((r) => recordedSets(r).length > 0 || r.pain !== undefined || r.rir !== undefined || r.note)
-    .map((r) => ({
-      exerciseId: r.exerciseId,
-      ...summarizeSets(recordedSets(r), bands),
-      rir: r.rir,
-      pain: r.pain,
-      note: r.note || undefined,
-    }));
-}
+/** Rows with something written on them. */
+export const writtenRows = (rows: PlannerRow[]) =>
+  rows.filter((r) => recordedSets(r).length > 0 || r.pain !== undefined || r.rir !== undefined || r.note);
 
 /** Changes one box, padding skipped columns with blanks. */
 export function setValue(row: PlannerRow, set: number, patch: SetRecord): PlannerRow {

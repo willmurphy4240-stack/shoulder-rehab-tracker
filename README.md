@@ -8,16 +8,29 @@ two-week summary for PT.
 Everything is stored on the device in IndexedDB. There are no accounts,
 analytics or cloud sync. Phase names are labels only, not medical advice.
 
-## Logging a session
+## The daily page
 
-The app opens on today's page, laid out like a printed workout log.
+The app opens on today's page: PT, then the day's lift or run, then abs or neck.
 
-- Grey numbers are what you did last time. Tap a box to type over one, or tap
-  **Next** to accept it and move on.
-- Tick an exercise's box to record it exactly as last time.
-- Every set has its own weight (lb, band or bodyweight) and reps or seconds.
-- Changes save as you make them. Tap another day in the week strip, or the big
-  date, to fill in or fix a past day.
+| Day | PT | Workout |
+| --- | --- | --- |
+| Mon | Strength | Legs, abs |
+| Tue | Mobility | Speed run, neck |
+| Wed | Off | Upper body, abs |
+| Thu | Strength | Easy run, neck |
+| Fri | Mobility | Back, abs |
+| Sat | Off | Long run |
+| Sun | Off | Rest |
+
+- Grey numbers are today's target. Tap a box to type over one, or tap **Next**
+  to accept it. Tick an exercise to record it as planned.
+- Tap an exercise to swap it, just today or from now on. **Change** switches the
+  day's PT or workout.
+- Every set has its own weight and reps, and changes save as you make them.
+
+The plan lives in `src/lib/plan.ts`: exercises, rep ranges, the weight rules and
+the 13-week build to the Bearathon (March 20, 2027). Edits made in the app are
+saved on the device and included in backups.
 
 ## Run it on your laptop
 
