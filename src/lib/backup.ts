@@ -1,10 +1,12 @@
 import type { RehabDB } from "./db";
 import { loadLabel } from "./stats";
 import type { Phase, PhaseClearance } from "./phases";
+import { TRAINING_TYPES, type TrainingLog, type TrainingTemplate } from "./training";
+import { isValidISODate } from "./dates";
 import type { Checkin, Entry, Exercise, Milestone, Session, Settings, StrengthCheck } from "./types";
 
 export const BACKUP_APP = "shoulder-rehab-tracker";
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
 
 export interface BackupData {
   settings: Settings[];
@@ -16,6 +18,8 @@ export interface BackupData {
   checkins: Checkin[];
   strength: StrengthCheck[];
   milestones: Milestone[];
+  trainingLogs?: TrainingLog[];
+  trainingTemplates?: TrainingTemplate[];
 }
 
 export interface BackupFile {
@@ -36,12 +40,14 @@ const TABLES = [
   "strength",
   "milestones",
 ] as const;
+const TRAINING_TABLES = ["trainingLogs", "trainingTemplates"] as const;
+const ALL_TABLES = [...TABLES, ...TRAINING_TABLES] as const;
 
 export async function exportBackup(db: RehabDB, now = new Date()): Promise<BackupFile> {
-  const data = {} as BackupData;
-  for (const t of TABLES) {
-    (data as unknown as Record<string, unknown[]>)[t] = await db.table(t).toArray();
-  }
+  const data = await db.transaction("r", ALL_TABLES.map((t) => db.table(t)), async () => {
+    const entries = await Promise.all(ALL_TABLES.map(async (t) => [t, await db.table(t).toArray()] as const));
+    return Object.fromEntries(entries) as unknown as BackupData;
+  });
   return { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: now.toISOString(), data };
 }
 
@@ -52,22 +58,31 @@ export function validateBackup(value: unknown): string | null {
   if (v.app !== BACKUP_APP) return "This file isn't a Shoulder Rehab Tracker backup.";
   if (typeof v.version !== "number" || v.version > BACKUP_VERSION)
     return "This backup is from a newer version of the app. Update the app first.";
+  if (v.version !== 1 && v.version !== 2) return "This backup version isn't supported.";
   if (!v.data || typeof v.data !== "object") return "The backup has no data.";
-  for (const t of TABLES) {
-    if (!Array.isArray((v.data as unknown as Record<string, unknown>)[t])) return `The backup is missing "${t}".`;
+  for (const t of v.version === 1 ? TABLES : ALL_TABLES) {
+    if (!Array.isArray(v.data[t])) return `The backup is missing "${t}".`;
   }
-  if (v.data.settings.length !== 1) return "The backup has no setup details.";
+  if (v.data.settings.length > 1 || (v.version === 1 && v.data.settings.length !== 1)) return "The backup has invalid setup details.";
+  if (v.version === 2) {
+    const validDetails = (record: TrainingLog | TrainingTemplate) => record &&
+      TRAINING_TYPES.some((type) => type.id === record.type) &&
+      (record.exercises === undefined || (Array.isArray(record.exercises) && record.exercises.every((exercise) => exercise && typeof exercise.name === "string")));
+    if (v.data.trainingLogs!.some((log) => !validDetails(log) || typeof log.date !== "string" || !isValidISODate(log.date))) return "The backup has an invalid workout.";
+    if (v.data.trainingTemplates!.some((template) => !validDetails(template) || typeof template.name !== "string")) return "The backup has an invalid template.";
+  }
   return null;
 }
 
-/** Replaces everything on this device with the backup's contents. */
+/** Replaces the tables covered by the backup. Older files only cover shoulder data. */
 export async function restoreBackup(db: RehabDB, file: BackupFile): Promise<void> {
   const error = validateBackup(file);
   if (error) throw new Error(error);
-  await db.transaction("rw", TABLES.map((t) => db.table(t)), async () => {
-    for (const t of TABLES) {
+  const tables = file.version === 1 ? TABLES : ALL_TABLES;
+  await db.transaction("rw", tables.map((t) => db.table(t)), async () => {
+    for (const t of tables) {
       await db.table(t).clear();
-      await db.table(t).bulkAdd((file.data as unknown as Record<string, unknown[]>)[t]);
+      await db.table(t).bulkAdd(file.data[t]!);
     }
   });
 }

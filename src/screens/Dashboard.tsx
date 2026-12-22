@@ -1,5 +1,5 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { CalendarPlus, Check, ExternalLink, Flame, Plus, Trash2 } from "lucide-react";
+import { CalendarPlus, Check, ChevronRight, ExternalLink, Flame, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { ExerciseChart, PainChart, RomChart, SetsChart, StrengthChart } from "@/components/app/charts";
@@ -24,6 +24,38 @@ import { rangeLabel, timelineState, TYPICAL_MILESTONES } from "@/lib/typical-tim
 import { REPAIR_LABELS, ROM_FIELDS, type Milestone, type Rom, type Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+export function RehabHome({ settings }: { settings: Settings }) {
+  const today = useToday();
+  const day = postOpDay(settings.surgeryDate, today);
+
+  return (
+    <div className="space-y-4">
+      <section className="bento-card px-5 py-6 sm:px-7">
+        <p className="text-sm text-muted-foreground">{formatDate(today, true)}</p>
+        <h1 className="mt-1 text-[32px] font-bold leading-tight tracking-[-0.04em]">Today</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {day >= 0 ? `Day ${day} post-op` : `${-day} ${day === -1 ? "day" : "days"} until surgery`}
+        </p>
+        <Link to="/log" className="mt-5 flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground focus-visible:ring-2">
+          <Plus className="h-4 w-4" aria-hidden="true" /> Log a session
+        </Link>
+        <Link to="/checkin" className="mt-2 flex min-h-11 items-center justify-center rounded-full border border-border bg-secondary px-4 text-sm font-semibold focus-visible:ring-2">
+          Shoulder check-in
+        </Link>
+      </section>
+
+      <nav aria-label="Records" className="bento-card divide-y divide-border px-5 sm:px-7">
+        <Link to="/history" className="flex min-h-12 items-center justify-between gap-3 text-sm font-semibold">
+          History <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        </Link>
+        <Link to="/progress" className="flex min-h-12 items-center justify-between gap-3 text-sm font-semibold">
+          Shoulder progress <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        </Link>
+      </nav>
+    </div>
+  );
+}
+
 export function Dashboard({ settings }: { settings: Settings }) {
   const today = useToday();
   const logs = useAllLogs();
@@ -36,6 +68,12 @@ export function Dashboard({ settings }: { settings: Settings }) {
 
   return (
     <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 px-1">
+        <h1 className="text-[26px] font-bold tracking-[-0.03em]">Shoulder progress</h1>
+        <Link to="/exercises" className="inline-flex min-h-11 items-center text-sm font-semibold text-lime underline underline-offset-4">
+          Exercise library
+        </Link>
+      </div>
       {demo && (
         <div className="bento-card flex items-center justify-between gap-3 border border-primary/40 px-4 py-3 text-sm">
           <span>

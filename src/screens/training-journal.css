@@ -1,0 +1,114 @@
+@font-face {
+  font-family: Caveat;
+  src: url("../assets/caveat.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+.journal {
+  --paper: #fdf9ec;
+  --ink: #263653;
+  --soft-ink: #535c66;
+  --rule: #dbd1bd;
+  --rose: #973d60;
+  --hand: Caveat, "Noteworthy", "Marker Felt", cursive;
+  min-height: 100dvh;
+  padding: calc(16px + env(safe-area-inset-top)) 10px calc(20px + env(safe-area-inset-bottom));
+  background: #eae1ce;
+  color: var(--ink);
+  color-scheme: light;
+}
+
+.journal-paper {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 26px clamp(14px, 5vw, 36px) 22px;
+  border: 1px solid #d7cdb8;
+  border-radius: 5px 14px 14px 5px;
+  background: radial-gradient(circle, #a89e884f 0.75px, transparent 0.95px) 0 1px / 15px 15px, var(--paper);
+  box-shadow: 0 3px 0 #e6d9c3, 0 4px 0 #cfc3af, 0 8px 24px #4a3b2515;
+}
+
+.journal :focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
+.journal button { cursor: pointer; }
+.journal button:disabled { opacity: .6; cursor: default; }
+.journal-kicker { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+.journal-heading .journal-kicker { color: var(--rose); }
+.journal h1, .journal h2, .journal-shoulder strong { font-family: var(--hand); font-weight: 700; line-height: 1; }
+.journal h1 { width: fit-content; margin: 7px 0 8px; font-size: clamp(43px, 11vw, 66px); text-decoration: underline #bd6e86a8 3px; text-underline-offset: 5px; }
+.journal-heading > p:last-child, .journal-week-heading p, .journal-status { font-size: 13px; color: var(--soft-ink); }
+.journal-week { margin-top: 27px; }
+.journal h2 { font-size: 36px; }
+.journal-week-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; margin-bottom: 10px; }
+.journal-week-controls { display: flex; gap: 3px; }
+.journal-week-controls button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--rule); border-radius: 50%; background: var(--paper); }
+.journal-grid { display: grid; grid-template-columns: 37px repeat(7, minmax(0, 1fr)); border: 1px solid var(--rule); border-radius: 9px 6px 8px 5px; background: #fffcf3ae; }
+.journal-grid-labels, .journal-day { display: grid; grid-template-rows: 48px repeat(var(--tracker-rows), 32px); min-width: 0; }
+.journal-grid-labels { color: var(--soft-ink); font-size: 10px; font-weight: 600; }
+.journal-grid-labels > span { display: grid; place-items: center; }
+.journal-grid-labels > span + span, .journal-cell { border-top: 1px solid var(--rule); }
+.journal-day { border-left: 1px solid var(--rule); border-radius: 0; }
+.journal-day:last-child { border-radius: 0 5px 7px 0; }
+.journal-day[aria-pressed="true"] { background: #f1e1dc; box-shadow: inset 0 -2px var(--rose); }
+.journal-day-label { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 10px; font-weight: 600; }
+.journal-day-label strong { display: grid; place-items: center; width: 23px; height: 23px; font-size: 13px; border-radius: 50%; }
+.journal-day[aria-current="date"] strong { background: var(--ink); color: #fffaf0; }
+.journal-cell { display: flex; align-items: center; justify-content: center; gap: 3px; color: var(--ink); }
+.journal-cell.ink-run { color: var(--rose); }
+.journal-cell.ink-other { color: #4e653f; }
+.journal-mark { display: inline-block; width: 9px; height: 9px; flex: none; border: 1.5px solid currentColor; border-radius: 50%; }
+.journal-mark.is-done { background: currentColor; }
+.journal-legend { display: flex; justify-content: flex-end; gap: 13px; margin-top: 8px; font-size: 11px; color: var(--soft-ink); }
+.journal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.journal-note { margin-top: 18px; padding: 15px 14px; border: 1px solid var(--rule); border-left: 3px solid #bd6e86; border-radius: 5px 9px 9px 5px; background: #fffaf0f0; }
+.journal-note .journal-kicker { color: var(--soft-ink); }
+.journal-note h2 { margin-top: 2px; }
+.journal-primary { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 44px; margin-top: 12px; padding: 6px 14px; border-radius: 7px; background: var(--ink); color: #fffaf0; font-size: 14px; font-weight: 650; }
+.journal-entries { margin-top: 10px; font-size: 13px; }
+.journal-entries li { display: flex; align-items: flex-start; gap: 7px; padding: 6px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.journal-entries svg { flex: none; margin-top: 2px; }
+.journal-entries p { color: var(--soft-ink); white-space: pre-wrap; }
+.journal-message { font-size: 12px; }
+.journal-message:not(:empty) { margin-top: 8px; }
+.journal-form { display: grid; gap: 10px; margin-top: 14px; }
+.journal-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.journal-form select, .journal-form textarea, .journal-form input:not([type="checkbox"]) { width: 100%; min-height: 44px; padding: 7px 10px; border: 1px solid #b9ad96; border-radius: 7px; background: #fffef9; color: var(--ink); font-size: 16px; font-weight: 400; }
+.journal-form-actions { display: flex; align-items: center; gap: 8px; }
+.journal-form-actions .journal-primary { margin-top: 0; }
+.journal-cancel { min-height: 44px; padding: 0 9px; font-size: 13px; }
+.journal-shoulder { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 18px; padding: 9px 2px 0; border-top: 1px dashed #b9ad96; }
+.journal-shoulder strong { display: block; font-size: 29px; }
+.journal-shoulder small { display: block; font-size: 12px; color: var(--soft-ink); }
+
+
+.journal-fields { display: grid; min-width: 0; gap: 10px; }
+.journal-start { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.journal-secondary, .journal-backup { min-height: 44px; width: fit-content; text-align: left; color: var(--rose); font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.journal-backup { display: inline-flex; align-items: center; }
+.journal-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.journal-exercise { border: 1px solid var(--rule); padding: 7px 9px 2px; border-radius: 7px; }
+.journal-exercise legend { padding: 0 4px; font-size: 12px; font-weight: 650; }
+.journal-form .journal-checkbox { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.journal-checkbox input { width: 18px; height: 18px; accent-color: var(--ink); }
+.journal-entry-detail { min-width: 0; flex: 1; padding-top: 2px; }
+.journal-entry-detail p { margin-top: 2px; }
+.journal-edit { align-self: flex-start; flex: none; min-width: 44px; min-height: 44px; text-align: right; }
+
+
+.journal-hyrox-tag { display: inline-block; margin-left: 7px; padding: 1px 5px; border: 1px solid #d8adb6; border-radius: 4px; color: var(--rose); font-size: 10px; font-weight: 700; letter-spacing: .05em; }
+.hyrox-back { display: inline-flex; align-items: center; margin: -12px 0 5px; }
+.hyrox-filter { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 9px; font-size: 13px; font-weight: 600; }
+.hyrox-week { margin-top: 9px; }
+.hyrox-total { margin: 9px 0; font-size: 13px; }
+.hyrox-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hyrox-stat { padding: 10px; border: 1px solid var(--rule); border-radius: 6px; background: #fffaf0; font-size: 13px; }
+.hyrox-stat h3 { font-weight: 700; }
+.hyrox-stat:last-child h3 { color: var(--rose); }
+.hyrox-stat p { margin-top: 3px; }
+.hyrox-other { margin-top: 8px; }
+.hyrox-run-picker { display: grid; gap: 4px; margin: 12px 0 8px; font-size: 12px; font-weight: 600; }
+.hyrox-run-picker select { min-height: 44px; padding: 6px 9px; border: 1px solid #b9ad96; border-radius: 7px; background: #fffef9; font-size: 16px; font-weight: 400; }
+.hyrox-pace-list li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--rule); font-size: 13px; }
+.hyrox-pace-list small { color: var(--soft-ink); }
+.hyrox-pace-list strong { font-variant-numeric: tabular-nums; }
+.hyrox-no-pace { margin-top: 8px; }

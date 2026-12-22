@@ -31,6 +31,16 @@ describe("initializeApp", () => {
   });
 });
 
+describe("training journal storage", () => {
+  it("stores multiple workouts on a date without changing rehab sessions", async () => {
+    await db.sessions.add({ date: "2026-12-27", note: "Rehab" });
+    await db.trainingLogs.add({ date: "2026-12-27", type: "long" });
+    await db.trainingLogs.add({ date: "2026-12-27", type: "other", note: "Extra session" });
+    expect(await db.trainingLogs.where("date").equals("2026-12-27").count()).toBe(2);
+    expect(await db.sessions.toArray()).toMatchObject([{ date: "2026-12-27", note: "Rehab" }]);
+  });
+});
+
 describe("repeat last session", () => {
   it("drafts the latest session's entries, without notes", async () => {
     const ex = (await db.exercises.toArray())[0];
@@ -87,6 +97,8 @@ describe("demo data", () => {
 describe("backup and restore", () => {
   it("round-trips everything", async () => {
     await seedDemoData(db, "2026-12-15");
+    await db.trainingLogs.add({ date: "2026-12-17", type: "speed", distanceMi: 3, durationSeconds: 1440, intervals: "6 × 400 m", hyrox: true });
+    await db.trainingTemplates.add({ type: "lower", name: "Leg day", exercises: [{ name: "Squat", sets: 3, reps: 8, weightLb: 95 }] });
     const backup = JSON.parse(JSON.stringify(await exportBackup(db)));
     expect(validateBackup(backup)).toBeNull();
 
@@ -99,7 +111,31 @@ describe("backup and restore", () => {
     expect(await other.sessions.count()).toBe(await db.sessions.count());
     expect(await other.entries.count()).toBe(await db.entries.count());
     expect(await other.checkins.count()).toBe(await db.checkins.count());
+    expect(await other.trainingLogs.toArray()).toEqual(await db.trainingLogs.toArray());
+    expect(await other.trainingTemplates.toArray()).toEqual(await db.trainingTemplates.toArray());
     await other.delete();
+  });
+
+  it("restores legacy shoulder backups without replacing training data", async () => {
+    const backup = await exportBackup(db);
+    backup.version = 1;
+    delete backup.data.trainingLogs;
+    delete backup.data.trainingTemplates;
+    await db.settings.update("settings", { surgeryDate: "2026-08-01" });
+    await db.trainingLogs.add({ date: "2026-12-17", type: "long" });
+    await db.trainingTemplates.add({ type: "long", name: "Long run" });
+    await restoreBackup(db, backup);
+    expect((await db.settings.get("settings"))?.surgeryDate).toBe("2026-07-16");
+    expect(await db.trainingLogs.count()).toBe(1);
+    expect(await db.trainingTemplates.count()).toBe(1);
+  });
+
+  it("backs up training without shoulder setup", async () => {
+    await db.settings.clear();
+    await db.trainingLogs.add({ date: "2026-12-17", type: "speed" });
+    const backup = await exportBackup(db);
+    expect(validateBackup(backup)).toBeNull();
+    expect(backup.data.trainingLogs).toHaveLength(1);
   });
 
   it("rejects files that aren't backups", () => {

@@ -67,7 +67,7 @@ export function LogSession({ settings }: { settings: Settings }) {
   async function save() {
     setSaving(true);
     await saveSession(db, { id: sessionId, date, note: note.trim() || undefined }, entries);
-    navigate("/");
+    navigate("/shoulder");
   }
 
   async function remove() {

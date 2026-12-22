@@ -59,7 +59,7 @@ export function Checkin({ settings }: { settings: Settings }) {
       }
     });
     setSaved(true);
-    navigate("/");
+    navigate("/shoulder");
   }
 
   const repairedSide = settings.side === "left" ? "Left (repaired)" : "Right (repaired)";
