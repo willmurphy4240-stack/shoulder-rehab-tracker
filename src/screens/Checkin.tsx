@@ -59,7 +59,7 @@ export function Checkin({ settings }: { settings: Settings }) {
       }
     });
     setSaved(true);
-    navigate("/");
+    navigate(date === today ? "/" : `/?date=${date}`);
   }
 
   const repairedSide = settings.side === "left" ? "Left (repaired)" : "Right (repaired)";
@@ -122,8 +122,8 @@ export function Checkin({ settings }: { settings: Settings }) {
         )}
       </Card>
 
-      <div className="sticky bottom-[calc(76px+env(safe-area-inset-bottom))] z-10 pt-1">
-        <Button variant="primary" className="w-full shadow-lg" onClick={save}>
+      <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-10 pt-1">
+        <Button variant="primary" className="w-full" onClick={save}>
           {saved ? "Saved" : "Save check-in"}
         </Button>
       </div>

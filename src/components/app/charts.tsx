@@ -21,14 +21,13 @@ const tooltipStyle = {
   contentStyle: {
     background: "var(--popover)",
     border: "1px solid var(--border)",
-    borderRadius: 12,
+    borderRadius: 0,
     color: "var(--popover-foreground)",
     fontSize: 12,
   },
   labelStyle: { color: "var(--muted-foreground)" },
 };
 const shortDate = (d: string) => formatDate(d);
-const glow = { filter: "drop-shadow(0 0 3px color-mix(in srgb, var(--lime) 60%, transparent))" };
 
 export function PainChart({ data }: { data: PainPoint[] }) {
   return (
@@ -40,7 +39,7 @@ export function PainChart({ data }: { data: PainPoint[] }) {
         <Tooltip {...tooltipStyle} labelFormatter={(d) => formatDate(String(d))} />
         <ReferenceLine y={2} stroke="var(--muted-foreground)" strokeDasharray="4 4" label={{ value: "2/10", fill: "var(--muted-foreground)", fontSize: 10, position: "insideTopRight" }} />
         <Line type="monotone" dataKey="rest" name="At rest" stroke="var(--cyan)" strokeWidth={2} dot={{ r: 2 }} connectNulls />
-        <Line type="monotone" dataKey="exercise" name="During exercise" stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 2 }} connectNulls style={glow} />
+        <Line type="monotone" dataKey="exercise" name="During exercise" stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 2 }} connectNulls />
         <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" iconSize={8} />
       </LineChart>
     </ResponsiveContainer>
@@ -55,9 +54,9 @@ export function SetsChart({ data, currentWeek }: { data: WeeklySets[]; currentWe
         <XAxis dataKey="week" tickFormatter={(w) => `W${w}`} {...axis} />
         <YAxis allowDecimals={false} {...axis} />
         <Tooltip {...tooltipStyle} labelFormatter={(w) => `Week ${w}`} cursor={{ fill: "var(--grid)" }} />
-        <Bar dataKey="sets" name="Sets" radius={[4, 4, 1, 1]} maxBarSize={24}>
+        <Bar dataKey="sets" name="Sets" maxBarSize={24}>
           {data.map((d) => (
-            <Cell key={d.week} fill={d.week === currentWeek ? "var(--lime)" : "color-mix(in srgb, var(--lime) 45%, var(--inset))"} />
+            <Cell key={d.week} fill={d.week === currentWeek ? "var(--lime)" : "color-mix(in srgb, var(--lime) 35%, var(--card))"} />
           ))}
         </Bar>
       </BarChart>
@@ -86,7 +85,7 @@ export function ExerciseChart({ data, repsLabel }: { data: ExercisePoint[]; reps
         <Tooltip {...tooltipStyle} labelFormatter={(d) => formatDate(String(d))} />
         <Line yAxisId="reps" type="monotone" dataKey="reps" name={repsLabel} stroke="var(--cyan)" strokeWidth={2} dot={{ r: 2.5 }} connectNulls />
         {hasLoad && (
-          <Line yAxisId="load" type="stepAfter" dataKey="load" name="Load (≈ lb)" stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 2.5 }} connectNulls style={glow} />
+          <Line yAxisId="load" type="stepAfter" dataKey="load" name="Load (≈ lb)" stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 2.5 }} connectNulls />
         )}
         <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" iconSize={8} />
       </LineChart>
@@ -107,7 +106,7 @@ export function RomChart({ data, field, goal }: { data: RomPoint[]; field: keyof
         {goal !== undefined && (
           <ReferenceLine y={goal} stroke="var(--pink)" strokeDasharray="4 4" label={{ value: `Goal ${goal}°`, fill: "var(--pink)", fontSize: 10, position: "insideTopRight" }} />
         )}
-        <Line type="monotone" dataKey={field} stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 2.5 }} connectNulls style={glow} />
+        <Line type="monotone" dataKey={field} stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 2.5 }} connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );
@@ -122,7 +121,7 @@ export function StrengthChart({ data }: { data: StrengthPoint[] }) {
         <YAxis domain={[0, (max: number) => Math.max(110, Math.ceil(max / 10) * 10)]} unit="%" {...axis} />
         <Tooltip {...tooltipStyle} labelFormatter={(d) => formatDate(String(d))} formatter={(v) => [`${v}%`, "Repaired vs other side"]} />
         <ReferenceLine y={85} stroke="var(--muted-foreground)" strokeDasharray="4 4" label={{ value: "85%", fill: "var(--muted-foreground)", fontSize: 10, position: "insideTopRight" }} />
-        <Line type="monotone" dataKey="percent" stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 3 }} style={glow} />
+        <Line type="monotone" dataKey="percent" stroke="var(--lime)" strokeWidth={2.2} dot={{ r: 3 }} />
       </LineChart>
     </ResponsiveContainer>
   );

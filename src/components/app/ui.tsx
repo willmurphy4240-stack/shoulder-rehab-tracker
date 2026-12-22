@@ -17,10 +17,10 @@ export function Card({
   label?: string;
 }) {
   return (
-    <section aria-label={label} className={cn("bento-card p-5", className)}>
+    <section aria-label={label} className={cn("bento-card py-4", className)}>
       {(title || action) && (
-        <div className="mb-4 flex items-center justify-between gap-3">
-          {title && <h2 className="text-[17px] font-bold tracking-[-0.02em]">{title}</h2>}
+        <div className="mb-3 flex items-center justify-between gap-3">
+          {title && <h2 className="text-base font-semibold">{title}</h2>}
           {action}
         </div>
       )}
@@ -31,9 +31,9 @@ export function Card({
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: ReactNode; action?: ReactNode }) {
   return (
-    <header className="mb-4 flex items-end justify-between gap-3 px-1">
+    <header className="mb-4 flex items-end justify-between gap-3">
       <div>
-        <h1 className="text-[26px] font-bold leading-tight tracking-[-0.03em]">{title}</h1>
+        <h1 className="font-display text-[36px] leading-tight">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
       </div>
       {action}
@@ -51,9 +51,9 @@ export function Button({
       type="button"
       {...props}
       className={cn(
-        "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-        variant === "primary" && "bg-primary text-primary-foreground hover:brightness-110",
-        variant === "secondary" && "border border-border bg-secondary text-secondary-foreground hover:border-foreground/20",
+        "inline-flex min-h-11 items-center justify-center gap-2 px-4 text-sm font-semibold transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+        variant === "primary" && "bg-primary text-primary-foreground hover:opacity-85",
+        variant === "secondary" && "border border-foreground/60 text-foreground hover:bg-secondary",
         variant === "ghost" && "text-muted-foreground hover:text-foreground",
         variant === "danger" && "border border-destructive/40 text-destructive hover:bg-destructive/10",
         className,
@@ -98,12 +98,12 @@ export function Scale({
             aria-checked={active}
             onClick={() => onChange(active ? undefined : n)}
             className={cn(
-              "h-9 min-w-9 rounded-full border text-sm font-semibold tabular-nums transition-colors",
+              "h-11 min-w-11 border text-sm font-semibold tabular-nums transition-colors",
               active
                 ? danger && n >= 5
                   ? "border-pink bg-pink text-white"
                   : "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-secondary text-secondary-foreground",
+                : "border-border text-foreground",
             )}
           >
             {n}
@@ -163,8 +163,8 @@ export function LoadInput({ value, onChange, bands, label }: { value: Load; onCh
               onChange(k === "band" ? { kind: "band", color: bands[0]?.color ?? "Yellow" } : k === "lb" ? { kind: "lb", value: 5 } : { kind: "none" })
             }
             className={cn(
-              "rounded-full border px-3 py-1.5 text-xs font-semibold",
-              mode === k ? "border-primary bg-accent text-accent-foreground" : "border-border bg-secondary text-secondary-foreground",
+              "min-h-10 border px-3 text-sm",
+              mode === k ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-border text-foreground",
             )}
           >
             {k === "band" ? "Band" : k === "lb" ? "Weight (lb)" : "None"}
@@ -182,8 +182,8 @@ export function LoadInput({ value, onChange, bands, label }: { value: Load; onCh
                 onClick={() => onChange({ kind: "band", color: b.color })}
                 aria-pressed={active}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold",
-                  active ? "border-primary ring-2 ring-primary/50" : "border-border",
+                  "inline-flex items-center gap-1.5 border px-3 min-h-10 text-sm",
+                  active ? "border-primary font-semibold ring-1 ring-primary" : "border-border",
                 )}
               >
                 <span className="h-3 w-3 rounded-full border border-black/20" style={{ background: b.hex }} />
@@ -219,12 +219,12 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="bento-card max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-b-none p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-b-[16px]"
+        className="max-h-[90dvh] w-full max-w-lg overflow-y-auto border-t-[1.5px] border-foreground bg-background p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-full p-2 text-muted-foreground hover:text-foreground">
+          <h2 className="text-lg font-semibold">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="p-3 text-muted-foreground hover:text-foreground">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -235,7 +235,7 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl border border-dashed border-border p-4 text-center text-sm text-muted-foreground">{children}</p>;
+  return <p className="py-3 text-sm text-muted-foreground">{children}</p>;
 }
 
 export function Segmented<T extends string>({
@@ -259,8 +259,8 @@ export function Segmented<T extends string>({
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.06em]",
-            value === o.value ? "border-primary bg-accent text-accent-foreground" : "border-border bg-secondary text-secondary-foreground",
+            "min-h-10 border px-3 text-sm",
+            value === o.value ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-border text-foreground",
           )}
         >
           {o.label}

@@ -3,6 +3,7 @@ import { DEFAULT_BANDS } from "./defaults";
 import {
   exerciseProgress,
   loadToLb,
+  setsLabel,
   painTrend,
   sessionsLast7Days,
   strengthSeries,
@@ -115,6 +116,32 @@ describe("exerciseProgress", () => {
       { date: "2026-12-01", load: 3.0, reps: 15 },
       { date: "2026-12-08", load: 3.7, reps: 12 },
     ]);
+  });
+});
+
+describe("per-set entries", () => {
+  const ex: Exercise = { id: 7, name: "Rows", category: "pull", measure: "load", archived: false };
+  const mixed: Entry = {
+    sessionId: 1,
+    exerciseId: 7,
+    sets: 2,
+    load: { kind: "none" },
+    setList: [
+      { load: { kind: "lb", value: 10 }, reps: 12 },
+      { load: { kind: "lb", value: 12.5 }, reps: 8 },
+    ],
+  };
+
+  it("charts the heaviest set and the most reps", () => {
+    expect(exerciseProgress(ex, [{ id: 1, date: "2026-12-01" }], [mixed], DEFAULT_BANDS)).toEqual([
+      { date: "2026-12-01", load: 12.5, reps: 12 },
+    ]);
+  });
+
+  it("labels mixed sets one by one and matching sets together", () => {
+    expect(setsLabel(mixed, "load")).toBe("10 lb × 12, 12.5 lb × 8");
+    expect(setsLabel({ sets: 3, reps: 12, load: { kind: "band", color: "Red" } }, "load")).toBe("3 × 12, Red band");
+    expect(setsLabel({ sets: 3, seconds: 20, load: { kind: "none" } }, "seconds")).toBe("3 × 20s");
   });
 });
 

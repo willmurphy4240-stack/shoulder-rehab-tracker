@@ -30,6 +30,10 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
     <div className="space-y-3">
       <PageHeader title="Settings" subtitle="Everything is stored only on this device." />
 
+      <Link to="/exercises" className="flex min-h-14 items-center justify-between border-t-[1.5px] border-foreground font-semibold">
+        Exercise list <span className="text-sm font-normal text-muted-foreground underline underline-offset-4">Edit</span>
+      </Link>
+
       <Card title="Surgery details">
         <SetupFields value={setup} onChange={(v) => { setSetup(v); setSetupSaved(false); }} />
         <Button
@@ -48,10 +52,10 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
       <Card title="Display and target">
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <span className="text-sm">Theme</span>
-            <Button className="min-h-9 text-xs" onClick={() => update({ theme: settings.theme === "dark" ? "light" : "dark" })}>
-              {settings.theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-              {settings.theme === "dark" ? "Use light" : "Use dark"}
+            <span className="text-sm">Paper</span>
+            <Button className="min-h-9 text-xs" onClick={() => update({ theme: settings.theme === "night" ? "paper" : "night" })}>
+              {settings.theme === "night" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {settings.theme === "night" ? "Use white paper" : "Use black paper"}
             </Button>
           </div>
           <Field label="Weekly session target">
@@ -61,7 +65,7 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
       </Card>
 
       <Card title="Range of motion goals" label="Range of motion goals">
-        <p className="mb-3 text-xs text-muted-foreground">Set these with your PT. They show as a line on the dashboard chart.</p>
+        <p className="mb-3 text-xs text-muted-foreground">Set these with your PT. They show as a line on the Progress page chart.</p>
         <div className="grid grid-cols-2 gap-3">
           {ROM_FIELDS.map((f) => (
             <Field key={f.key} label={`${f.label} (°)`}>
@@ -139,7 +143,7 @@ function PhaseEditor({ today }: { today: string }) {
 
       <h3 className="mt-6 mb-2 text-sm font-semibold">PT clearances</h3>
       {clearances.length === 0 ? (
-        <p className="text-xs text-muted-foreground">None yet. Use "PT cleared me" on the dashboard.</p>
+        <p className="text-xs text-muted-foreground">None yet. Use "PT cleared me" on the Progress page.</p>
       ) : (
         <ul className="space-y-1">
           {clearances.map((c) => (
@@ -178,7 +182,7 @@ function BandEditor({ bands, onChange }: { bands: Band[]; onChange: (b: Band[]) 
       <div className="space-y-2">
         {bands.map((b, i) => (
           <div key={i} className="flex items-center gap-2">
-            <input type="color" aria-label={`${b.color} swatch`} className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-border bg-transparent" value={b.hex} onChange={(e) => set(i, { hex: e.target.value })} />
+            <input type="color" aria-label={`${b.color} swatch`} className="h-10 w-10 shrink-0 cursor-pointer border border-border bg-transparent" value={b.hex} onChange={(e) => set(i, { hex: e.target.value })} />
             <input className="field min-w-0 flex-1 py-2" aria-label="Band name" value={b.color} onChange={(e) => set(i, { color: e.target.value })} />
             <div className="w-24 shrink-0">
               <NumberInput value={b.lb} step={0.1} onChange={(v) => v !== undefined && set(i, { lb: v })} ariaLabel={`${b.color} lb`} />
@@ -245,7 +249,7 @@ function DataCard({ today }: { today: string }) {
         <Button onClick={exportCsv}>
           <Download className="h-4 w-4" /> Export logs (CSV)
         </Button>
-        <Link to="/summary" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-border bg-secondary px-4 text-sm font-semibold">
+        <Link to="/summary" className="inline-flex min-h-11 items-center justify-center gap-2 border border-foreground/60 px-4 text-sm font-semibold">
           <Printer className="h-4 w-4" /> 2-week PT summary
         </Link>
       </div>

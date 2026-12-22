@@ -1,7 +1,9 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildCsv, exportBackup, restoreBackup, validateBackup } from "./backup";
-import { initializeApp, lastSessionTemplate, RehabDB, saveSession } from "./db";
+import { initializeApp, previousWork, RehabDB, saveSession } from "./db";
+import { DEFAULT_BANDS } from "./defaults";
+import { summarizeSets } from "./stats";
 import { clearDemoData, hasDemoData, seedDemoData } from "./demo";
 
 let db: RehabDB;
@@ -31,31 +33,35 @@ describe("initializeApp", () => {
   });
 });
 
-describe("repeat last session", () => {
-  it("drafts the latest session's entries, without notes", async () => {
-    const ex = (await db.exercises.toArray())[0];
-    const s1 = (await db.sessions.add({ date: "2026-12-12" })) as number;
-    const s2 = (await db.sessions.add({ date: "2026-12-10" })) as number;
-    await db.entries.add({ sessionId: s2, exerciseId: ex.id!, sets: 1, load: { kind: "none" } });
-    await db.entries.add({ sessionId: s1, exerciseId: ex.id!, sets: 3, reps: 12, load: { kind: "band", color: "Red" }, note: "x" });
-
-    const draft = await lastSessionTemplate(db);
-    expect(draft).toHaveLength(1);
-    expect(draft[0]).toMatchObject({ sets: 3, reps: 12, load: { kind: "band", color: "Red" } });
-    expect(draft[0].note).toBeUndefined();
-
-    const id = await saveSession(db, { date: "2026-12-15" }, draft);
-    expect(await db.entries.where("sessionId").equals(id).count()).toBe(1);
+describe("previousWork", () => {
+  it("plans the latest session's exercises and finds each exercise's last entry", async () => {
+    const older = await saveSession(db, { date: "2026-12-10" }, [
+      { exerciseId: 1, sets: 1, load: { kind: "none" } },
+      { exerciseId: 2, sets: 2, reps: 8, load: { kind: "lb", value: 5 } },
+    ]);
+    const newer = await saveSession(db, { date: "2026-12-12" }, [{ exerciseId: 1, sets: 3, reps: 12, load: { kind: "none" } }]);
+    const work = await previousWork(db, "2026-12-15");
+    expect(work.plan).toEqual([1]);
+    expect(work.last.get(1)?.sessionId).toBe(newer);
+    expect(work.last.get(2)?.sessionId).toBe(older);
   });
 
-  it("skips the session being edited", async () => {
-    const s1 = (await db.sessions.add({ date: "2026-12-12" })) as number;
-    await db.entries.add({ sessionId: s1, exerciseId: 1, sets: 3, load: { kind: "none" } });
-    expect(await lastSessionTemplate(db, s1)).toEqual([]);
+  it("ignores later sessions and the one being edited", async () => {
+    const id = await saveSession(db, { date: "2026-12-12" }, [{ exerciseId: 1, sets: 3, load: { kind: "none" } }]);
+    expect((await previousWork(db, "2026-12-12", id)).plan).toEqual([]);
+    expect((await previousWork(db, "2026-12-11")).last.size).toBe(0);
   });
+});
 
-  it("is empty with no sessions", async () => {
-    expect(await lastSessionTemplate(db)).toEqual([]);
+describe("saveSession", () => {
+  it("keeps a different weight for every set", async () => {
+    const setList = [
+      { load: { kind: "lb" as const, value: 5 }, reps: 12 },
+      { load: { kind: "lb" as const, value: 7.5 }, reps: 10 },
+    ];
+    const id = await saveSession(db, { date: "2026-12-15" }, [{ exerciseId: 1, ...summarizeSets(setList, DEFAULT_BANDS) }]);
+    const [e] = await db.entries.where("sessionId").equals(id).toArray();
+    expect(e).toMatchObject({ sets: 2, reps: 12, load: { kind: "lb", value: 7.5 }, setList });
   });
 
   it("replaces a session's entries when saving an edit", async () => {
@@ -120,7 +126,7 @@ describe("buildCsv", () => {
     });
     const lines = csv.trim().split("\r\n");
     expect(lines).toHaveLength(4);
-    expect(lines[1]).toBe('exercise,2026-12-01,"Band rows, light",pull,3,12,,Red band,2,1,,,,,,,,,"felt ""good"""');
+    expect(lines[1]).toBe('exercise,2026-12-01,"Band rows, light",pull,3,12,,Red band,2,1,,,,,,,,,"felt ""good""",');
     expect(lines[2]).toContain("checkin,2026-12-02");
     expect(lines[3]).toContain("Red band,Green band");
   });

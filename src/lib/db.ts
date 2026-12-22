@@ -59,24 +59,35 @@ export async function initializeApp(
 
 export type DraftEntry = Omit<Entry, "id" | "sessionId">;
 
-/**
- * "Repeat last session": the most recent session's exercises, sets, reps and
- * loads as a draft (notes are left out). Returns [] when there is no session.
- */
-export async function lastSessionTemplate(database: RehabDB, excludeSessionId?: number): Promise<DraftEntry[]> {
-  const sessions = await database.sessions.orderBy("date").reverse().toArray();
-  const last = sessions.find((s) => s.id !== excludeSessionId);
-  if (!last?.id) return [];
-  const entries = await database.entries.where("sessionId").equals(last.id).sortBy("id");
-  return entries.map((e) => ({
-    exerciseId: e.exerciseId,
-    sets: e.sets,
-    reps: e.reps,
-    seconds: e.seconds,
-    load: e.load,
-    rir: e.rir,
-    pain: e.pain,
-  }));
+/** Sessions that came before this page, newest first. Same-day sessions count when they aren't the one being edited. */
+export async function earlierSessions(database: RehabDB, date: string, excludeSessionId?: number): Promise<Session[]> {
+  const sessions = await database.sessions.where("date").belowOrEqual(date).toArray();
+  return sessions
+    .filter((s) => s.id !== excludeSessionId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.id! - a.id!);
+}
+
+export interface PreviousWork {
+  /** Exercises from the most recent earlier session, in order */
+  plan: number[];
+  /** Each exercise's most recent entry that has sets, by exercise id */
+  last: Map<number, Entry>;
+}
+
+/** What to pencil in on a page: the last session's exercises and what was done last time for each. */
+export async function previousWork(database: RehabDB, date: string, excludeSessionId?: number): Promise<PreviousWork> {
+  const sessions = await earlierSessions(database, date, excludeSessionId);
+  const bySession = new Map<number, Entry[]>();
+  for (const e of await database.entries.orderBy("id").toArray()) {
+    const list = bySession.get(e.sessionId);
+    if (list) list.push(e);
+    else bySession.set(e.sessionId, [e]);
+  }
+  const last = new Map<number, Entry>();
+  for (const s of sessions)
+    for (const e of bySession.get(s.id!) ?? []) if (e.sets > 0 && !last.has(e.exerciseId)) last.set(e.exerciseId, e);
+  const plan = [...new Set((sessions[0] ? (bySession.get(sessions[0].id!) ?? []) : []).map((e) => e.exerciseId))];
+  return { plan, last };
 }
 
 /** Creates or updates a session and replaces its entries. Returns the session id. */

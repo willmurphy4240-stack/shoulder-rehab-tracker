@@ -1,11 +1,9 @@
 import { useLiveQuery } from "dexie-react-hooks";
-import { CalendarPlus, Check, ExternalLink, Flame, Plus, Trash2 } from "lucide-react";
+import { CalendarPlus, Check, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { ExerciseChart, PainChart, RomChart, SetsChart, StrengthChart } from "@/components/app/charts";
-import { TargetRing } from "@/components/app/TargetRing";
-import { Button, Card, Empty, Field, Modal, Segmented } from "@/components/app/ui";
-import { SparkleIcon } from "@/components/ui/fitness-bento-grid";
+import { Button, Card, Empty, Field, Modal, PageHeader, Segmented } from "@/components/app/ui";
 import { useAllLogs, usePhaseStatus, useToday } from "@/hooks";
 import { db } from "@/lib/db";
 import { formatDate, monthsPostOp, postOpDay, weekAndDay } from "@/lib/dates";
@@ -35,72 +33,56 @@ export function Dashboard({ settings }: { settings: Settings }) {
   const months = day >= 0 ? monthsPostOp(settings.surgeryDate, today) : 0;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
+      <PageHeader
+        title="Progress"
+        subtitle={
+          day >= 0
+            ? `Day ${day}, week ${wd!.week}${months > 0 ? `, ${months} month${months === 1 ? "" : "s"}` : ""}. ${REPAIR_LABELS[settings.repairType]} repair, ${settings.side} side`
+            : `${-day} days until surgery`
+        }
+        action={
+          <Link to="/summary" className="shrink-0 py-2 text-sm font-semibold underline underline-offset-4">
+            PT summary
+          </Link>
+        }
+      />
       {demo && (
-        <div className="bento-card flex items-center justify-between gap-3 border border-primary/40 px-4 py-3 text-sm">
-          <span>
-            <strong>Example data.</strong> <span className="text-muted-foreground">Charts include sample logs.</span>
-          </span>
-          <Button className="min-h-9 shrink-0 text-xs" onClick={() => clearDemoData(db)}>
+        <div className="flex items-center justify-between gap-3 border border-border px-3 py-2 text-sm">
+          <span>Includes example logs.</span>
+          <Button className="shrink-0" onClick={() => clearDemoData(db)}>
             Clear examples
           </Button>
         </div>
       )}
 
-      {/* Hero: day count + phase, in the bento hero layout */}
-      <section aria-label="Days post-op and phase" className="bento-card relative flex flex-col overflow-hidden md:flex-row">
-        <div className="flex flex-1 flex-col justify-center px-6 py-7 md:py-9 md:pl-9">
-          {day >= 0 ? (
-            <>
-              <p className="text-xs font-bold uppercase tracking-[0.12em] text-muted-foreground">Day</p>
-              <p className="text-[64px] font-bold leading-none tracking-[-0.05em] tabular-nums">{day}</p>
-              <p className="mt-1 text-lg font-semibold tracking-[-0.01em]">post-op</p>
-              <p className="mt-3 text-sm text-muted-foreground">
-                Week {wd!.week}, day {wd!.day}
-                {months > 0 && ` · ${months} month${months === 1 ? "" : "s"}`}
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="text-[44px] font-bold leading-none tracking-[-0.04em] tabular-nums">{-day}</p>
-              <p className="mt-1 text-lg font-semibold">days until surgery</p>
-            </>
-          )}
-          <p className="mt-1 text-xs text-muted-foreground">
-            {formatDate(settings.surgeryDate, true)} · {settings.side === "left" ? "Left" : "Right"} · {REPAIR_LABELS[settings.repairType]}
-          </p>
-        </div>
-        <PhasePanel today={today} data={phase} />
-      </section>
-
-      {wd && <TypicalTimeline week={wd.week} />}
-
       {logs && (
         <>
-          <div className="grid gap-3 md:grid-cols-2">
-            <WeekCard settings={settings} today={today} sessions={logs.sessions} />
-            <MilestonesCard milestones={logs.milestones} surgeryDate={settings.surgeryDate} />
-          </div>
-
+          <ExerciseProgressCard settings={settings} logs={logs} />
           <Card title="Pain, last 30 days" label="Pain trend">
             <PainChart data={painTrend(logs.checkins, logs.sessions, logs.entries, today, 30)} />
           </Card>
-
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid gap-5 md:grid-cols-2 md:gap-6">
+            <RomCard settings={settings} logs={logs} />
+            <StrengthCard settings={settings} logs={logs} />
+          </div>
+          <div className="grid gap-5 md:grid-cols-2 md:gap-6">
             <Card title="Sets per week" label="Weekly sets">
               {wd ? (
-                <SetsChart data={weeklySets(logs.sessions, logs.entries, settings.surgeryDate, today, 12)} currentWeek={wd.week} />
+                <>
+                  <SetsChart data={weeklySets(logs.sessions, logs.entries, settings.surgeryDate, today, 12)} currentWeek={wd.week} />
+                  <WeekLine settings={settings} today={today} sessions={logs.sessions} />
+                </>
               ) : (
                 <Empty>Starts after surgery.</Empty>
               )}
             </Card>
-            <StrengthCard settings={settings} logs={logs} />
+            <MilestonesCard milestones={logs.milestones} surgeryDate={settings.surgeryDate} />
           </div>
-
-          <ExerciseProgressCard settings={settings} logs={logs} />
-          <RomCard settings={settings} logs={logs} />
         </>
       )}
+      <PhasePanel today={today} data={phase} />
+      {wd && <TypicalTimeline week={wd.week} />}
     </div>
   );
 }
@@ -122,17 +104,14 @@ function PhasePanel({ today, data }: { today: string; data: PhaseData }) {
   }
 
   return (
-    <div
-      className="relative m-3 mt-0 rounded-[16px] border border-border p-5 md:m-3 md:w-[300px] md:rounded-tl-[16px]"
-      style={{ background: "linear-gradient(180deg, var(--inset) 0%, var(--card) 96%)" }}
-    >
+    <section aria-label="Phase" className="bento-card py-4">
       {status.shown ? (
         <>
           <div className="flex items-center justify-between">
             <span className="pill">Phase {status.shown.number}</span>
             <span className="text-[11px] text-muted-foreground">{phaseWeekRange(phases, status.shown)}</span>
           </div>
-          <p className="mt-3 text-[22px] font-bold leading-tight tracking-[-0.02em]">{status.shown.name}</p>
+          <p className="mt-3 text-lg font-semibold leading-tight">{status.shown.name}</p>
           {status.source === "pt" ? (
             <p className="mt-2 text-xs text-muted-foreground">
               <span className="font-semibold text-lime">PT cleared</span> on {formatDate(status.clearance!.date, true)}
@@ -148,7 +127,7 @@ function PhasePanel({ today, data }: { today: string; data: PhaseData }) {
         <p className="text-sm text-muted-foreground">Phases start on surgery day.</p>
       )}
       <Button
-        className="mt-4 w-full text-xs"
+        className="mt-4 w-full"
         onClick={() => {
           setPhaseNumber(status.shown?.number ?? sorted[0]?.number ?? 1);
           setDate(today);
@@ -166,7 +145,7 @@ function PhasePanel({ today, data }: { today: string; data: PhaseData }) {
               type="button"
               onClick={() => setPhaseNumber(p.number)}
               className={cn(
-                "flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-sm",
+                "flex w-full items-center justify-between border px-4 py-3 text-left text-sm",
                 phaseNumber === p.number ? "border-primary bg-accent text-accent-foreground" : "border-border bg-secondary",
               )}
             >
@@ -187,7 +166,7 @@ function PhasePanel({ today, data }: { today: string; data: PhaseData }) {
         </Button>
         <p className="mt-3 text-xs text-muted-foreground">This replaces the typical estimate. Remove clearances in Settings.</p>
       </Modal>
-    </div>
+    </section>
   );
 }
 
@@ -199,7 +178,9 @@ function TypicalTimeline({ week }: { week: number }) {
   }, []);
 
   return (
-    <Card title="Where others typically are" label="Typical timeline" action={<span className="pill">You: week {week}</span>}>
+    <details className="bento-card py-4">
+      <summary className="cursor-pointer py-2 text-base font-semibold">Where others typically are at week {week}</summary>
+      <div className="mt-4">
       <ol className="relative space-y-0">
         {TYPICAL_MILESTONES.map((m, i) => {
           const state = timelineState(m, week);
@@ -223,7 +204,7 @@ function TypicalTimeline({ week }: { week: number }) {
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <p className={cn("text-sm font-semibold", state === "ahead" && "text-muted-foreground")}>
                     {m.label}
-                    {state === "now" && <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-lime">Now</span>}
+                    {state === "now" && <span className="ml-2 text-xs font-semibold text-lime">Now</span>}
                   </p>
                   <span className="text-xs tabular-nums text-muted-foreground">{rangeLabel(m)}</span>
                 </div>
@@ -233,7 +214,7 @@ function TypicalTimeline({ week }: { week: number }) {
           );
         })}
       </ol>
-      <div className="rounded-xl bg-secondary p-3 text-xs leading-relaxed text-muted-foreground">
+      <div className="text-xs leading-relaxed text-muted-foreground">
         From published hospital guidelines, for comparison only. Your surgeon's and PT's plan comes first. Sources:{" "}
         {sources.map((s, i) => (
           <span key={s.url}>
@@ -245,31 +226,17 @@ function TypicalTimeline({ week }: { week: number }) {
           </span>
         ))}
       </div>
-    </Card>
+      </div>
+    </details>
   );
 }
 
-function WeekCard({ settings, today, sessions }: { settings: Settings; today: string; sessions: { id?: number; date: string }[] }) {
-  const count = sessionsLast7Days(sessions, today);
+function WeekLine({ settings, today, sessions }: { settings: Settings; today: string; sessions: { id?: number; date: string }[] }) {
   const streak = weekStreak(sessions, settings.surgeryDate, today, settings.weeklyTarget);
   return (
-    <Card title="Last 7 days" label="Sessions against target">
-      <div className="flex items-center gap-5">
-        <TargetRing value={count} target={settings.weeklyTarget} />
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">
-            {count >= settings.weeklyTarget ? "Target hit." : `${settings.weeklyTarget - count} to go for your target.`}
-          </p>
-          <p className="flex items-center gap-1.5 text-sm">
-            <Flame className="h-4 w-4 text-pink" />
-            <strong className="tabular-nums">{streak}</strong> week{streak === 1 ? "" : "s"} in a row on target
-          </p>
-          <Link to="/log" className="inline-flex text-sm font-semibold text-lime underline-offset-2 hover:underline">
-            Log a session →
-          </Link>
-        </div>
-      </div>
-    </Card>
+    <p className="mt-2 text-sm text-muted-foreground">
+      {sessionsLast7Days(sessions, today)} of {settings.weeklyTarget} sessions in the last 7 days. {streak} week{streak === 1 ? "" : "s"} in a row on target.
+    </p>
   );
 }
 
@@ -318,7 +285,7 @@ function MilestonesCard({ milestones, surgeryDate }: { milestones: Milestone[]; 
             <div className="min-w-0 flex-1">
               <p className={cn("text-sm font-medium leading-snug break-words", m.done && "text-muted-foreground line-through")}>{m.label}</p>
               {/* The visible text sits under a transparent date input, so tapping it opens the native picker. */}
-              <label className="relative mt-1 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1 text-xs text-muted-foreground">
+              <label className="relative mt-1 inline-flex cursor-pointer items-center gap-1.5 py-1 underline decoration-border underline-offset-4 text-xs text-muted-foreground">
                 <CalendarPlus className="h-3.5 w-3.5" />
                 {m.date ? (
                   <span className="tabular-nums text-foreground">
@@ -381,7 +348,7 @@ function StrengthCard({ settings, logs }: { settings: Settings; logs: Logs }) {
     <Card
       title="Repaired side strength"
       label="Strength compared with other side"
-      action={latest && <span className="text-[22px] font-bold tabular-nums tracking-[-0.02em]">{latest.percent}%</span>}
+      action={latest && <span className="font-display text-[28px] tabular-nums">{latest.percent}%</span>}
     >
       {data.length ? (
         <>
@@ -390,7 +357,7 @@ function StrengthCard({ settings, logs }: { settings: Settings; logs: Logs }) {
         </>
       ) : (
         <Empty>
-          Add a strength check from <Link to="/checkin" className="underline">Check-in</Link>.
+          Add a strength check from <Link to="/checkin" className="underline">a check-in</Link>.
         </Empty>
       )}
     </Card>
@@ -407,13 +374,13 @@ function ExerciseProgressCard({ settings, logs }: { settings: Settings; logs: Lo
 
   return (
     <Card
-      title="Progress"
+      title="By exercise"
       label="Per-exercise progress"
       action={
         used.length > 0 && (
           <select
             aria-label="Exercise"
-            className="min-w-0 max-w-[65%] rounded-full border border-border bg-secondary px-3 py-1.5 text-sm"
+            className="min-w-0 max-w-[65%] border-b border-foreground/60 bg-transparent py-2 text-sm"
             value={exercise?.id}
             onChange={(e) => setSelected(Number(e.target.value))}
           >
@@ -447,15 +414,14 @@ function RomCard({ settings, logs }: { settings: Settings; logs: Logs }) {
     <Card
       title="Range of motion"
       label="Range of motion"
-      action={latest !== undefined && <span className="text-[22px] font-bold tabular-nums tracking-[-0.02em]">{latest}°</span>}
+      action={latest !== undefined && <span className="font-display text-[28px] tabular-nums">{latest}°</span>}
     >
       <Segmented label="Measure" value={field} onChange={setField} options={ROM_FIELDS.map((f) => ({ value: f.key, label: f.short }))} />
       <div className="mt-3">
         {data.length ? <RomChart data={data} field={field} goal={goal} /> : <Empty>Add range of motion in a daily check-in.</Empty>}
       </div>
       {goal === undefined && (
-        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <SparkleIcon className="h-3.5 w-3" color="var(--lime)" />
+        <p className="mt-1 text-xs text-muted-foreground">
           Set goals with your PT in <Link to="/settings" className="underline">Settings</Link>.
         </p>
       )}

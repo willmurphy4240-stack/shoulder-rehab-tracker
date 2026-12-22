@@ -1,19 +1,23 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/montserrat/wght.css";
+@import "@fontsource/bodoni-moda/latin-400.css";
+@import "@fontsource/sacramento/latin-400.css";
 
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Colors follow the fitness bento grid component: near-black page, #121212
- * cards, neon lime accent (dark), and its light "day" theme.
- * Font: Geist, bundled locally (the bento's Satoshi loads from a font CDN,
- * which this local-first app avoids).
+ * A printed planner page: off-white paper, black ink, hairline rules, square
+ * corners. Colour is kept for resistance bands and high pain. Fonts are bundled
+ * so the app works offline.
  */
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Montserrat Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Bodoni Moda", Didot, serif;
+  --font-script: "Sacramento", cursive;
+  --color-ghost: var(--ghost);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -44,59 +48,61 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: #f5f6f7;
-  --foreground: #0a0a0a;
-  --card: #ffffff;
-  --card-foreground: #0a0a0a;
-  --inset: #f3f4f6;
-  --popover: #ffffff;
-  --popover-foreground: #0a0a0a;
-  --primary: #84cc16;
-  --primary-foreground: #0a0a0a;
-  --secondary: #f3f4f6;
-  --secondary-foreground: #111827;
-  --muted: #f3f4f6;
-  --muted-foreground: #6b7280;
-  --accent: #ecfccb;
-  --accent-foreground: #365314;
-  --destructive: #dc2626;
-  --border: #e5e7eb;
-  --input: #e5e7eb;
-  --ring: #84cc16;
-  --lime: #65a30d;
-  --pink: #f62064;
-  --cyan: #06b6d4;
-  --grid: rgba(15, 23, 42, 0.06);
-  --axis: #9ca3af;
+  --radius: 0.125rem;
+  --background: #f8f7f3;
+  --foreground: #242422;
+  --card: #f8f7f3;
+  --card-foreground: #242422;
+  --inset: #f0eee7;
+  --popover: #fdfcf9;
+  --popover-foreground: #242422;
+  --primary: #242422;
+  --primary-foreground: #f8f7f3;
+  --secondary: #f0eee7;
+  --secondary-foreground: #242422;
+  --muted: #f0eee7;
+  --muted-foreground: #65635c;
+  --ghost: #827f76;
+  --accent: #e6e4d8;
+  --accent-foreground: #242422;
+  --destructive: #a8392f;
+  --border: #c6c3b9;
+  --input: #c6c3b9;
+  --ring: #242422;
+  --lime: #242422;
+  --pink: #a8392f;
+  --cyan: #7f8f5b;
+  --grid: rgba(36, 36, 34, 0.1);
+  --axis: #65635c;
   color-scheme: light;
 }
 
 .dark {
-  --background: #020202;
-  --foreground: #f5f5f5;
-  --card: #121212;
-  --card-foreground: #f5f5f5;
-  --inset: #1b1b1b;
-  --popover: #181818;
-  --popover-foreground: #f5f5f5;
-  --primary: #9af500;
-  --primary-foreground: #000000;
-  --secondary: #161616;
-  --secondary-foreground: #d4d4d4;
-  --muted: #1b1b1b;
-  --muted-foreground: #8e8e93;
-  --accent: #1e260f;
-  --accent-foreground: #b6fa04;
-  --destructive: #f87171;
-  --border: rgba(255, 255, 255, 0.07);
-  --input: rgba(255, 255, 255, 0.1);
-  --ring: #9af500;
-  --lime: #9ef600;
-  --pink: #f62064;
-  --cyan: #06fae4;
-  --grid: rgba(255, 255, 255, 0.05);
-  --axis: #5a5a5c;
+  --background: #1d1d1b;
+  --foreground: #f1efe8;
+  --card: #1d1d1b;
+  --card-foreground: #f1efe8;
+  --inset: #282825;
+  --popover: #282825;
+  --popover-foreground: #f1efe8;
+  --primary: #f1efe8;
+  --primary-foreground: #1d1d1b;
+  --secondary: #282825;
+  --secondary-foreground: #f1efe8;
+  --muted: #282825;
+  --muted-foreground: #aeaba1;
+  --ghost: #8f8c83;
+  --accent: #3a3a35;
+  --accent-foreground: #f1efe8;
+  --destructive: #ec8b80;
+  --border: #4b4a45;
+  --input: #4b4a45;
+  --ring: #f1efe8;
+  --lime: #f1efe8;
+  --pink: #c4574c;
+  --cyan: #a9bb80;
+  --grid: rgba(241, 239, 232, 0.1);
+  --axis: #aeaba1;
   color-scheme: dark;
 }
 
@@ -110,11 +116,10 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-feature-settings: "ss01", "cv02";
   }
   ::selection {
-    background: #9af500;
-    color: #000;
+    background: var(--accent);
+    color: var(--foreground);
   }
   input,
   select,
@@ -125,23 +130,23 @@
 
 @layer components {
   .bento-card {
-    @apply rounded-[16px] bg-card text-card-foreground;
-  }
-  :root:not(.dark) .bento-card {
-    @apply border border-[#E5E7EB] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_6px_16px_rgba(15,23,42,0.03)];
-  }
-  .bento-inset {
-    @apply rounded-[16px] border border-border;
-    background: linear-gradient(180deg, var(--inset) 0%, var(--card) 100%);
+    @apply border-t-[1.5px] border-foreground bg-card text-card-foreground;
   }
   .pill {
-    @apply inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-border bg-secondary px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-secondary-foreground;
+    @apply inline-flex shrink-0 items-center gap-1 whitespace-nowrap border border-border px-2 py-1 text-xs font-medium text-secondary-foreground;
   }
   .field {
-    @apply w-full rounded-xl border border-input bg-secondary px-3 py-2.5 text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/60;
+    @apply w-full rounded-none border-0 border-b border-foreground/60 bg-transparent px-0 py-2.5 text-foreground placeholder:text-ghost focus:border-foreground focus:outline-none focus:ring-0 focus-visible:shadow-[0_1px_0_0_var(--foreground)];
   }
   .label {
-    @apply mb-1.5 block text-xs font-medium text-muted-foreground;
+    @apply mb-1.5 block text-xs font-semibold text-foreground;
+  }
+  /* Notes on ruled lines */
+  .ruled {
+    line-height: 32px;
+    background-image: linear-gradient(transparent 31px, var(--border) 31px);
+    background-size: 100% 32px;
+    background-attachment: local;
   }
 }
 

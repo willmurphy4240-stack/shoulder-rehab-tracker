@@ -1,5 +1,5 @@
 import { addDays, dateRange, postOpDay, weekAndDay, type ISODate } from "./dates";
-import type { Band, Checkin, Entry, Exercise, Load, Rom, Session, StrengthCheck } from "./types";
+import type { Band, Checkin, Entry, Exercise, Load, Measure, Rom, Session, SetRecord, StrengthCheck } from "./types";
 
 /** Converts a load to approximate lb using the band table (null when unknown). */
 export function loadToLb(load: Load, bands: Band[]): number | null {
@@ -16,6 +16,42 @@ export function loadLabel(load: Load): string {
   if (load.kind === "band") return `${load.color} band`;
   return "Bodyweight";
 }
+
+/** An entry's sets one by one; older entries expand to identical sets. */
+export function entrySets(e: Pick<Entry, "sets" | "reps" | "seconds" | "load" | "setList">): SetRecord[] {
+  if (e.setList) return e.setList;
+  return Array.from({ length: e.sets || 0 }, () => ({ load: e.load, reps: e.reps, seconds: e.seconds }));
+}
+
+/** The summary fields saved with an entry: set count, most reps/seconds, heaviest load. */
+export function summarizeSets(list: SetRecord[], bands: Band[]): Pick<Entry, "sets" | "reps" | "seconds" | "load" | "setList"> {
+  const most = (values: Array<number | undefined>) => {
+    const known = values.filter((v): v is number => v !== undefined);
+    return known.length ? Math.max(...known) : undefined;
+  };
+  let load: Load = { kind: "none" };
+  for (const s of list) {
+    if (!s.load || s.load.kind === "none") continue;
+    if (load.kind === "none" || (loadToLb(s.load, bands) ?? 0) > (loadToLb(load, bands) ?? 0)) load = s.load;
+  }
+  return { sets: list.length, reps: most(list.map((s) => s.reps)), seconds: most(list.map((s) => s.seconds)), load, setList: list };
+}
+
+/** "3 × 12, 10 lb" when every set matches, else "10 lb × 12, 12.5 lb × 10". */
+export function setsLabel(e: Pick<Entry, "sets" | "reps" | "seconds" | "load" | "setList">, measure?: Measure): string {
+  const parts = entrySets(e).map((s) => ({
+    amount: measure === "seconds" ? `${s.seconds ?? "–"}s` : `${s.reps ?? "–"}`,
+    load: s.load && s.load.kind !== "none" ? loadLabel(s.load) : "",
+  }));
+  if (!parts.length) return "No sets";
+  const [first] = parts;
+  if (parts.every((p) => p.amount === first.amount && p.load === first.load))
+    return `${parts.length} × ${first.amount}${first.load && `, ${first.load}`}`;
+  return parts.map((p) => (p.load ? `${p.load} × ${p.amount}` : p.amount)).join(", ");
+}
+
+/** Keeps each set on one line when a list of sets wraps. */
+export const keepSetsTogether = (label: string) => label.split(", ").map((part) => part.replaceAll(" ", "\u00a0")).join(", ");
 
 /** Sessions in the 7 days ending today (today and the 6 days before). */
 export function sessionsLast7Days(sessions: Session[], today: ISODate): number {
@@ -133,10 +169,12 @@ export function exerciseProgress(
     const date = sessionDate.get(e.sessionId);
     if (!date) continue;
     const point = byDate.get(date) ?? { date, load: null, reps: null };
-    const lb = loadToLb(e.load, bands);
-    if (lb !== null) point.load = Math.max(point.load ?? 0, lb);
-    const amount = exercise.measure === "seconds" ? e.seconds : e.reps;
-    if (amount !== undefined && amount !== null) point.reps = Math.max(point.reps ?? 0, amount);
+    for (const s of entrySets(e)) {
+      const lb = s.load ? loadToLb(s.load, bands) : null;
+      if (lb !== null) point.load = Math.max(point.load ?? 0, lb);
+      const amount = exercise.measure === "seconds" ? s.seconds : s.reps;
+      if (amount !== undefined && amount !== null) point.reps = Math.max(point.reps ?? 0, amount);
+    }
     byDate.set(date, point);
   }
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1));

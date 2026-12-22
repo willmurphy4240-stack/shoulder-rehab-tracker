@@ -1,5 +1,5 @@
 import type { RehabDB } from "./db";
-import { loadLabel } from "./stats";
+import { loadLabel, setsLabel } from "./stats";
 import type { Phase, PhaseClearance } from "./phases";
 import type { Checkin, Entry, Exercise, Milestone, Session, Settings, StrengthCheck } from "./types";
 
@@ -98,6 +98,7 @@ export const CSV_HEADER = [
   "repaired_side_load",
   "other_side_load",
   "note",
+  "each_set",
 ];
 
 /** One CSV with every log: exercise entries, daily check-ins and strength checks. */
@@ -114,18 +115,19 @@ export function buildCsv(data: Pick<BackupData, "exercises" | "sessions" | "entr
       "exercise", s.date, ex?.name ?? `#${e.exerciseId}`, ex?.category, e.sets, e.reps, e.seconds,
       e.load.kind === "none" ? "" : loadLabel(e.load), e.rir, e.pain, "", "", "", "", "", "", "", "",
       [s.note, e.note].filter(Boolean).join(" | "),
+      e.setList ? setsLabel(e, ex?.measure) : "",
     ]);
   }
   for (const c of data.checkins) {
     rows.push([
       "checkin", c.date, "", "", "", "", "", "", "", "", c.painRest, c.painSleep,
-      c.rom?.flexion, c.rom?.erSide, c.rom?.er90, c.rom?.ir, "", "", "",
+      c.rom?.flexion, c.rom?.erSide, c.rom?.er90, c.rom?.ir, "", "", "", "",
     ]);
   }
   for (const st of data.strength) {
     rows.push([
       "strength", st.date, "One-arm external rotation", "", "", "", "", "", "", "", "", "", "", "", "", "",
-      loadLabel(st.repaired), loadLabel(st.other), "",
+      loadLabel(st.repaired), loadLabel(st.other), "", "",
     ]);
   }
   rows.sort((a, b) => String(a[1]).localeCompare(String(b[1])) || String(a[0]).localeCompare(String(b[0])));

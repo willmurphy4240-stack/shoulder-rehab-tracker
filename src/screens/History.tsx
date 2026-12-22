@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Card, Empty, PageHeader } from "@/components/app/ui";
 import { useAllLogs } from "@/hooks";
 import { formatDate, postOpDay } from "@/lib/dates";
-import { loadLabel } from "@/lib/stats";
+import { keepSetsTogether, loadLabel, setsLabel } from "@/lib/stats";
 import type { Settings } from "@/lib/types";
 
 export function History({ settings }: { settings: Settings }) {
@@ -24,41 +24,44 @@ export function History({ settings }: { settings: Settings }) {
   }, [logs]);
 
   if (!logs) return null;
-  const exName = new Map(logs.exercises.map((e) => [e.id, e.name]));
+  const byId = new Map(logs.exercises.map((e) => [e.id, e]));
 
   return (
     <div className="space-y-3">
-      <PageHeader title="History" subtitle="Tap a session or check-in to edit it." />
+      <PageHeader title="History" subtitle="Tap a day's session to change it." />
       {days.length === 0 && <Empty>Nothing logged yet.</Empty>}
       {days.map(([date, d]) => (
         <Card key={date} label={formatDate(date, true)}>
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="font-bold">{formatDate(date, true)}</h2>
+            <h2 className="font-semibold">{formatDate(date, true)}</h2>
             <span className="text-xs text-muted-foreground tabular-nums">Day {postOpDay(settings.surgeryDate, date)}</span>
           </div>
-          <div className="space-y-2">
+          <div>
             {d.sessions.map((s) => {
               const entries = logs.entries.filter((e) => e.sessionId === s.id);
               const sets = entries.reduce((n, e) => n + (e.sets || 0), 0);
               return (
-                <Link key={s.id} to={`/log/${s.id}`} className="bento-inset flex items-center gap-3 px-4 py-3">
+                <Link key={s.id} to={`/?date=${s.date}&s=${s.id}`} className="flex items-center gap-3 border-t border-border py-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold">
                       Session · {entries.length} exercise{entries.length === 1 ? "" : "s"}, {sets} sets
                       {s.demo && <span className="ml-2 pill py-0.5">Example</span>}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {entries
-                        .map((e) => `${exName.get(e.exerciseId) ?? "?"}${e.load.kind !== "none" ? ` (${loadLabel(e.load)})` : ""}`)
-                        .join(", ")}
-                    </p>
+                    <ul className="mt-1 space-y-0.5 text-sm">
+                      {entries.map((e) => (
+                        <li key={e.id}>
+                          {byId.get(e.exerciseId)?.name ?? "?"}{" "}
+                          <span className="text-muted-foreground tabular-nums">{keepSetsTogether(setsLabel(e, byId.get(e.exerciseId)?.measure))}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                   <ChevronRight className="h-4 w-4 text-muted-foreground" />
                 </Link>
               );
             })}
             {(d.checkin || d.strength.length > 0) && (
-              <Link to={`/checkin?date=${date}`} className="bento-inset flex items-center gap-3 px-4 py-3">
+              <Link to={`/checkin?date=${date}`} className="flex items-center gap-3 border-t border-border py-3">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">Check-in</p>
                   <p className="truncate text-xs text-muted-foreground">

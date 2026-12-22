@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { Button } from "@/components/app/ui";
 import { useAllLogs, usePhaseStatus, useToday } from "@/hooks";
 import { addDays, dateRange, formatDate, postOpDay, weekAndDay } from "@/lib/dates";
-import { loadLabel, strengthSeries } from "@/lib/stats";
+import { keepSetsTogether, setsLabel, strengthSeries } from "@/lib/stats";
 import { REPAIR_LABELS, type Settings } from "@/lib/types";
 
 /** Printable two-week summary to bring to PT. Light, plain styling so it prints well. */
@@ -31,10 +31,10 @@ export function Summary({ settings }: { settings: Settings }) {
   return (
     <div className="min-h-dvh bg-white text-[13px] text-neutral-900 print:text-[11px]">
       <div className="no-print sticky top-0 flex items-center justify-between gap-2 border-b border-neutral-200 bg-white/95 px-4 py-3 backdrop-blur">
-        <Link to="/settings" className="inline-flex items-center gap-1 text-sm font-semibold text-neutral-600">
+        <Link to="/progress" className="inline-flex items-center gap-1 text-sm font-semibold text-neutral-600">
           <ArrowLeft className="h-4 w-4" /> Back
         </Link>
-        <Button variant="primary" className="min-h-9 bg-[#84CC16] text-black" onClick={() => window.print()}>
+        <Button variant="primary" className="min-h-9 bg-neutral-900 text-white" onClick={() => window.print()}>
           <Printer className="h-4 w-4" /> Print or save PDF
         </Button>
       </div>
@@ -69,8 +69,7 @@ export function Summary({ settings }: { settings: Settings }) {
               <tr>
                 <th className={th}>Date</th>
                 <th className={th}>Exercise</th>
-                <th className={th}>Sets × reps</th>
-                <th className={th}>Load</th>
+                <th className={th}>Sets</th>
                 <th className={th}>RIR</th>
                 <th className={th}>Pain</th>
                 <th className={th}>Note</th>
@@ -90,9 +89,8 @@ export function Summary({ settings }: { settings: Settings }) {
                             <td className={td}>{i === 0 ? formatDate(d) : ""}</td>
                             <td className={td}>{ex?.name ?? "?"}</td>
                             <td className={`${td} tabular-nums`}>
-                              {e.sets} × {ex?.measure === "seconds" ? `${e.seconds ?? "–"}s` : (e.reps ?? "–")}
+                              {keepSetsTogether(setsLabel(e, ex?.measure))}
                             </td>
-                            <td className={td}>{e.load.kind === "none" ? "" : loadLabel(e.load)}</td>
                             <td className={`${td} tabular-nums`}>{e.rir ?? ""}</td>
                             <td className={`${td} tabular-nums`}>{e.pain !== undefined ? `${e.pain}/10` : ""}</td>
                             <td className={td}>{[i === 0 ? s.note : undefined, e.note].filter(Boolean).join(" | ")}</td>

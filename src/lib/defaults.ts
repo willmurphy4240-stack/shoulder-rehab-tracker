@@ -22,7 +22,7 @@ export function defaultSettings(surgeryDate: string): Settings {
     side: "right",
     repairType: "other",
     weeklyTarget: 5,
-    theme: "dark",
+    theme: "paper",
     romGoals: {},
     bands: DEFAULT_BANDS,
   };

@@ -8,7 +8,8 @@ export type RepairType = "slap" | "bankart" | "posterior" | "other";
 export type Category = "mobility" | "isometric" | "cuff" | "scapular" | "push" | "pull";
 /** reps, seconds (holds), or load (reps with a band or weight) */
 export type Measure = "reps" | "seconds" | "load";
-export type Theme = "dark" | "light";
+/** Older versions saved "dark" or "light"; both now open as paper. */
+export type Theme = "paper" | "night";
 
 export type Load =
   | { kind: "none" }
@@ -70,14 +71,27 @@ export interface Session {
   demo?: boolean;
 }
 
+/** One set. A missing field means it wasn't recorded. */
+export interface SetRecord {
+  load?: Load;
+  reps?: number;
+  seconds?: number;
+}
+
 export interface Entry {
   id?: number;
   sessionId: number;
   exerciseId: number;
+  /**
+   * Summary of the sets: how many, the most reps (or seconds) and the heaviest
+   * load. Entries from older versions have only this, with no setList.
+   */
   sets: number;
   reps?: number;
   seconds?: number;
   load: Load;
+  /** Every set on its own, in order */
+  setList?: SetRecord[];
   /** Reps in reserve, 0-5 */
   rir?: number;
   /** Pain during the exercise, 0-10 */

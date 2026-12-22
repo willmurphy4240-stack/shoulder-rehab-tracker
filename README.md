@@ -8,6 +8,17 @@ two-week summary for PT.
 Everything is stored on the device in IndexedDB. There are no accounts,
 analytics or cloud sync. Phase names are labels only, not medical advice.
 
+## Logging a session
+
+The app opens on today's page, laid out like a printed workout log.
+
+- Grey numbers are what you did last time. Tap a box to type over one, or tap
+  **Next** to accept it and move on.
+- Tick an exercise's box to record it exactly as last time.
+- Every set has its own weight (lb, band or bodyweight) and reps or seconds.
+- Changes save as you make them. Tap another day in the week strip, or the big
+  date, to fill in or fix a past day.
+
 ## Run it on your laptop
 
 You need Node.js 20 or newer.
@@ -76,8 +87,8 @@ Back up now and then anyway: it's your only copy if the phone is lost.
 
 ```
 src/
-  lib/          dates, phases, stats, database (Dexie), backup/CSV, demo data, tests
-  screens/      Setup, Dashboard, Log session, Check-in, History, Exercises, Settings, PT summary
+  lib/          dates, phases, stats, planner page logic, database (Dexie), backup/CSV, demo data, tests
+  screens/      Setup, Day page (log), Progress (Dashboard.tsx), Check-in, History, Exercises, Settings, PT summary
   components/
     ui/         shadcn components, including fitness-bento-grid.tsx (the design source)
     app/        app building blocks (cards, scales, charts)

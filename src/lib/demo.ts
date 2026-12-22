@@ -1,5 +1,7 @@
 import { addDays, type ISODate } from "./dates";
 import type { RehabDB } from "./db";
+import { DEFAULT_BANDS } from "./defaults";
+import { summarizeSets } from "./stats";
 import type { Entry, Load } from "./types";
 
 /**
@@ -38,6 +40,12 @@ export async function seedDemoData(db: RehabDB, today: ISODate): Promise<void> {
           rir: 2,
           pain: Math.max(0, 3 - Math.floor(i / 5)),
         });
+      }
+      const sideLying = id("Side-lying external rotation");
+      if (sideLying) {
+        const base = 2 + Math.floor(i / 5);
+        const setList = [0, 1, 2].map((n) => ({ load: { kind: "lb" as const, value: base + n }, reps: 12 - n * 2 }));
+        entries.push({ sessionId, exerciseId: sideLying, ...summarizeSets(setList, DEFAULT_BANDS), rir: 2, pain: 1 });
       }
       await db.entries.bulkAdd(entries);
     }
