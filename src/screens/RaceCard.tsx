@@ -7,6 +7,7 @@ import { usePlan, useToday } from "@/hooks";
 import { addDays, daysBetween, formatDate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { blockWeek, BLOCK_WEEKS, liftProgress, longRunMiles, runTarget } from "@/lib/plan";
+import { measureLabel } from "@/lib/stats";
 import { trainingWeek } from "@/lib/training";
 import { cn } from "@/lib/utils";
 
@@ -82,6 +83,7 @@ export function LiftCard() {
   }, [logs]);
   if (!logs) return null;
   const name = names.includes(selected) ? selected : names[0];
+  const progress = name ? liftProgress(name, logs) : null;
   return (
     <Card
       title="Lifts"
@@ -96,7 +98,8 @@ export function LiftCard() {
         )
       }
     >
-      {name ? <ExerciseChart data={liftProgress(name, logs)} repsLabel="Reps" /> : <Empty>Log a lift to see it here.</Empty>}
+      {progress ? <ExerciseChart data={progress.data} repsLabel={measureLabel(progress.measure)} /> : <Empty>Log a lift to see it here.</Empty>}
+      {progress?.mixed && <p className="mt-2 text-sm text-muted-foreground">Earlier sets were counted another way. They're all in History.</p>}
     </Card>
   );
 }

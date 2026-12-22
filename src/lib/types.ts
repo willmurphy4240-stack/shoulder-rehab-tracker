@@ -6,8 +6,9 @@ export type { Phase, PhaseClearance };
 export type Side = "left" | "right";
 export type RepairType = "slap" | "bankart" | "posterior" | "other";
 export type Category = "mobility" | "isometric" | "cuff" | "scapular" | "push" | "pull";
-/** reps, seconds (holds), or load (reps with a band or weight) */
-export type Measure = "reps" | "seconds" | "load";
+export type DistanceUnit = "yards" | "meters" | "feet";
+/** reps, seconds (holds), load (reps with a band or weight), or a distance */
+export type Measure = "reps" | "seconds" | "load" | DistanceUnit;
 /** Older versions saved "dark" or "light"; both now open as paper. */
 export type Theme = "paper" | "night";
 
@@ -76,6 +77,9 @@ export interface SetRecord {
   load?: Load;
   reps?: number;
   seconds?: number;
+  distance?: number;
+  /** Saved with each distance, so changing an exercise later never relabels old sets */
+  unit?: DistanceUnit;
 }
 
 export interface Entry {
@@ -154,4 +158,7 @@ export const MEASURE_LABELS: Record<Measure, string> = {
   reps: "Reps",
   seconds: "Seconds",
   load: "Band / weight",
+  yards: "Yards",
+  meters: "Meters",
+  feet: "Feet",
 };

@@ -1,3 +1,4 @@
+import { amountOf, amountPatch, isDistance } from "./stats";
 import type { Measure, SetRecord } from "./types";
 
 /** Set columns across the page, like a printed log. */
@@ -27,10 +28,11 @@ export interface Cell {
   field: CellField;
 }
 
-export const amountKey = (m: Measure): "reps" | "seconds" => (m === "seconds" ? "seconds" : "reps");
+/** What the lower box is called */
+export const amountName = (m: Measure) => (isDistance(m) ? "distance" : m === "seconds" ? "seconds" : "reps");
 
 const isRecorded = (s: SetRecord | undefined) =>
-  s !== undefined && (s.load !== undefined || s.reps !== undefined || s.seconds !== undefined);
+  s !== undefined && (s.load !== undefined || s.reps !== undefined || s.seconds !== undefined || s.distance !== undefined);
 
 export const recordedSets = (row: PlannerRow) => row.sets.filter(isRecorded);
 
@@ -39,7 +41,7 @@ export const expectedSets = (row: PlannerRow) => row.target.length || DEFAULT_SE
 
 /** Whether one tap can fill the row: every set needs an amount, and a weight if it uses one. */
 export const canFill = (row: PlannerRow) =>
-  row.target.length > 0 && row.target.every((s) => s[amountKey(row.measure)] !== undefined && (row.measure !== "load" || s.load !== undefined));
+  row.target.length > 0 && row.target.every((s) => amountOf(s, row.measure) !== undefined && (row.measure !== "load" || s.load !== undefined));
 
 export const isDone = (row: PlannerRow) => recordedSets(row).length >= expectedSets(row);
 
@@ -55,15 +57,17 @@ export function columnCount(row: PlannerRow): number {
  * weight was changed on the previous set today, which then carries forward.
  */
 export function suggestion(row: PlannerRow, set: number): SetRecord {
-  const key = amountKey(row.measure);
   const prev = set > 0 ? row.sets[set - 1] : undefined;
   const last = row.target[set];
   const changed = prev?.load !== undefined && JSON.stringify(prev.load) !== JSON.stringify(row.target[set - 1]?.load);
   return {
     load: changed ? prev!.load : (last?.load ?? prev?.load),
-    [key]: last?.[key] ?? prev?.[key],
+    ...amountPatch(row.measure, amountOf(last, row.measure) ?? amountOf(prev, row.measure)),
   };
 }
+
+/** Lifts and distances (sleds, carries) start at the weight box. */
+export const usesWeight = (m: Measure) => m === "load" || isDistance(m);
 
 /** Where "Next" goes. Bodyweight and timed exercises skip the weight box. */
 export function nextCell(rows: PlannerRow[], cell: Cell): Cell | null {
@@ -72,7 +76,7 @@ export function nextCell(rows: PlannerRow[], cell: Cell): Cell | null {
   const firstField = (i: number, set: number): CellField => {
     const usesLoad = (s?: SetRecord) => s?.load !== undefined && s.load.kind !== "none";
     const r = rows[i];
-    return r.measure === "load" || usesLoad(r.target[set]) || usesLoad(r.sets[set - 1]) ? "load" : "amount";
+    return usesWeight(r.measure) || usesLoad(r.target[set]) || usesLoad(r.sets[set - 1]) ? "load" : "amount";
   };
   if (cell.set + 1 < expectedSets(row)) return { row: cell.row, set: cell.set + 1, field: firstField(cell.row, cell.set + 1) };
   for (let i = cell.row + 1; i < rows.length; i++) {
@@ -100,4 +104,17 @@ export function setValue(row: PlannerRow, set: number, patch: SetRecord): Planne
   for (const k of Object.keys(next) as Array<keyof SetRecord>) if (next[k] === undefined) delete next[k];
   sets[set] = next;
   return { ...row, sets };
+}
+
+/** Counts a row another way. Numbers already written on this page keep their value and take the new unit. */
+export function convertRow(row: PlannerRow, measure: Measure): PlannerRow {
+  return {
+    ...row,
+    measure,
+    sets: row.sets.map((s) => {
+      const n = amountOf(s, row.measure);
+      const { reps: _reps, seconds: _seconds, distance: _distance, unit: _unit, ...rest } = s;
+      return n === undefined ? s : { ...rest, ...amountPatch(measure, n) };
+    }),
+  };
 }

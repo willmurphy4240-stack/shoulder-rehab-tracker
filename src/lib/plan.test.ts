@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
-import { blockWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, longRunMiles, nextTarget, plannedDay, runTarget, type PlanItem } from "./plan";
+import { blockWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
 import type { TrainingLog } from "./training";
 import type { SetRecord } from "./types";
 
@@ -83,5 +83,32 @@ describe("lastLift", () => {
       { id: 2, date: "2027-01-20", type: "upper", exercises: [{ name: "Dumbbell bench", setList: [lb(25, 8)] }] },
     ];
     expect(lastLift(plan, "Dumbbell bench", logs, "2027-01-27")?.reps).toBe(10);
+  });
+});
+
+describe("counting by distance", () => {
+  const lunges = plan.lists.lower.find((i) => i.name === "Walking lunges")!;
+  const reps = { sets: [{ load: { kind: "lb" as const, value: 30 }, reps: 12 }, { load: { kind: "lb" as const, value: 30 }, reps: 12 }] };
+  it("keeps the weight and starts a new range after switching from reps", () => {
+    const yards = withMeasure(lunges, "yards");
+    expect(nextTarget(yards, reps, false).sets[0]).toEqual({ load: { kind: "lb", value: 30 }, distance: 20, unit: "yards" });
+    expect(nextTarget(yards, { sets: [{ distance: 25, unit: "yards" }, { distance: 25, unit: "yards" }] }, false).sets[0]).toEqual({ distance: 30, unit: "yards" });
+    expect(withMeasure(yards, "load")).toEqual(lunges);
+  });
+  it("never mixes units on a chart, and says so", () => {
+    const logs: TrainingLog[] = [
+      { id: 1, date: "2026-12-14", type: "lower", exercises: [{ name: "Walking lunges", sets: 2, reps: 12, weightLb: 30 }] },
+      { id: 2, date: "2026-12-21", type: "lower", exercises: [{ name: "Walking lunges", measure: "yards", setList: [{ distance: 40, unit: "yards" }] }] },
+    ];
+    expect(liftProgress("Walking lunges", logs)).toMatchObject({ measure: "yards", mixed: true, data: [{ load: 30, reps: null }, { reps: 40 }] });
+  });
+});
+
+describe("swapping", () => {
+  const next = { ...plan.lists.lower[0], name: "Leg press" };
+  it("replaces, or sits after an exercise that was already recorded", () => {
+    const names = (keep: boolean) => swapItem(plan.lists.lower, "Belt squat", next, keep).slice(0, 2).map((i) => i.name);
+    expect(names(false)).toEqual(["Leg press", "Hack squat"]);
+    expect(names(true)).toEqual(["Belt squat", "Leg press"]);
   });
 });

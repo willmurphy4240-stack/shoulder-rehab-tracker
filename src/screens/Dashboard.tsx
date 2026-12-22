@@ -11,6 +11,7 @@ import { clearDemoData, hasDemoData } from "@/lib/demo";
 import { phaseWeekRange, sortPhases } from "@/lib/phases";
 import {
   exerciseProgress,
+  measureLabel,
   painTrend,
   romSeries,
   sessionsLast7Days,
@@ -410,7 +411,7 @@ function ExerciseProgressCard({ settings, logs }: { settings: Settings; logs: Lo
       {exercise ? (
         <ExerciseChart
           data={exerciseProgress(exercise, logs.sessions, logs.entries, settings.bands)}
-          repsLabel={exercise.measure === "seconds" ? "Seconds" : "Reps"}
+          repsLabel={measureLabel(exercise.measure)}
         />
       ) : (
         <Empty>Log a session to see progress here.</Empty>

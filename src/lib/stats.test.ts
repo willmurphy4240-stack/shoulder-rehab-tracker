@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BANDS } from "./defaults";
 import {
+  measureOf,
   exerciseProgress,
   loadToLb,
   setsLabel,
@@ -158,5 +159,14 @@ describe("strengthSeries", () => {
     expect(
       strengthSeries([{ date: "2026-12-01", repaired: { kind: "none" }, other: { kind: "lb", value: 5 } }], DEFAULT_BANDS),
     ).toEqual([]);
+  });
+});
+
+describe("sets counted different ways", () => {
+  it("labels each set by what was recorded, not by the exercise's current setting", () => {
+    const load = { kind: "none" as const };
+    expect(setsLabel({ sets: 3, reps: 12, load }, "yards")).toBe("3 × 12");
+    expect(setsLabel({ sets: 2, load, setList: [{ distance: 40, unit: "yards" }, { distance: 40, unit: "yards" }] }, "feet")).toBe("2 × 40 yd");
+    expect(measureOf([{ reps: 12 }], "yards")).toBe("reps");
   });
 });

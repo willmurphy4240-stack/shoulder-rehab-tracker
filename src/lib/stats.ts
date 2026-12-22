@@ -1,5 +1,5 @@
 import { addDays, dateRange, postOpDay, weekAndDay, type ISODate } from "./dates";
-import type { Band, Checkin, Entry, Exercise, Load, Measure, Rom, Session, SetRecord, StrengthCheck } from "./types";
+import type { Band, Checkin, DistanceUnit, Entry, Exercise, Load, Measure, Rom, Session, SetRecord, StrengthCheck } from "./types";
 
 /** Converts a load to approximate lb using the band table (null when unknown). */
 export function loadToLb(load: Load, bands: Band[]): number | null {
@@ -37,10 +37,41 @@ export function summarizeSets(list: SetRecord[], bands: Band[]): Pick<Entry, "se
   return { sets: list.length, reps: most(list.map((s) => s.reps)), seconds: most(list.map((s) => s.seconds)), load, setList: list };
 }
 
+export const UNIT_SHORT: Record<DistanceUnit, string> = { yards: "yd", meters: "m", feet: "ft" };
+export const isDistance = (m: Measure | undefined): m is DistanceUnit => m === "yards" || m === "meters" || m === "feet";
+
+/** A set's number in the given measure, or undefined if it was counted another way. */
+export function amountOf(s: SetRecord | undefined, measure: Measure): number | undefined {
+  if (isDistance(measure)) return s?.unit === measure ? s.distance : undefined;
+  return measure === "seconds" ? s?.seconds : s?.reps;
+}
+
+/** A number as saved on a set. Clearing it clears the unit too. */
+export function amountPatch(measure: Measure, n: number | undefined): SetRecord {
+  if (isDistance(measure)) return { distance: n, unit: n === undefined ? undefined : measure };
+  return measure === "seconds" ? { seconds: n } : { reps: n };
+}
+
+/** How recorded sets were counted, whatever the exercise uses now. */
+export function measureOf(sets: SetRecord[], fallback: Measure): Measure {
+  if (sets.some((s) => amountOf(s, fallback) !== undefined)) return fallback;
+  const unit = sets.find((s) => s.distance !== undefined)?.unit;
+  if (unit) return unit;
+  if (sets.some((s) => s.reps !== undefined)) return sets.some((s) => s.load && s.load.kind !== "none") ? "load" : "reps";
+  return sets.some((s) => s.seconds !== undefined) ? "seconds" : fallback;
+}
+
+export const measureLabel = (m: Measure) => (isDistance(m) ? `Distance (${UNIT_SHORT[m]})` : m === "seconds" ? "Seconds" : "Reps");
+
+function amountLabel(s: SetRecord, measure: Measure = "reps"): string {
+  const m = measureOf([s], measure);
+  return `${amountOf(s, m) ?? "–"}${isDistance(m) ? ` ${UNIT_SHORT[m]}` : m === "seconds" ? "s" : ""}`;
+}
+
 /** "3 × 12, 10 lb" when every set matches, else "10 lb × 12, 12.5 lb × 10". */
 export function setsLabel(e: Pick<Entry, "sets" | "reps" | "seconds" | "load" | "setList">, measure?: Measure): string {
   const parts = entrySets(e).map((s) => ({
-    amount: measure === "seconds" ? `${s.seconds ?? "–"}s` : `${s.reps ?? "–"}`,
+    amount: amountLabel(s, measure),
     load: s.load && s.load.kind !== "none" ? loadLabel(s.load) : "",
   }));
   if (!parts.length) return "No sets";
@@ -172,8 +203,8 @@ export function exerciseProgress(
     for (const s of entrySets(e)) {
       const lb = s.load ? loadToLb(s.load, bands) : null;
       if (lb !== null) point.load = Math.max(point.load ?? 0, lb);
-      const amount = exercise.measure === "seconds" ? s.seconds : s.reps;
-      if (amount !== undefined && amount !== null) point.reps = Math.max(point.reps ?? 0, amount);
+      const amount = amountOf(s, exercise.measure);
+      if (amount !== undefined) point.reps = Math.max(point.reps ?? 0, amount);
     }
     byDate.set(date, point);
   }

@@ -1,4 +1,5 @@
 import { addDays, daysBetween, type ISODate } from "./dates";
+import { amountOf, amountPatch, isDistance, measureOf } from "./stats";
 import { trainingWeek, type TrainingExercise, type TrainingLog, type TrainingType } from "./training";
 import type { Load, Measure, SetRecord } from "./types";
 
@@ -190,7 +191,7 @@ export interface Target {
 }
 
 const blank = (item: PlanItem, n: number, load?: Load): SetRecord[] =>
-  Array.from({ length: n }, () => ({ ...(load ? { load } : {}), [item.measure === "seconds" ? "seconds" : "reps"]: item.min }));
+  Array.from({ length: n }, () => ({ ...(load ? { load } : {}), ...amountPatch(item.measure, item.min) }));
 
 /**
  * Today's numbers from last time's. Hit the top of the range on every set and
@@ -202,17 +203,18 @@ export function nextTarget(item: PlanItem, last: { sets: SetRecord[]; pain?: num
   if (!last?.sets.length)
     return { sets: blank(item, n, item.startLb !== undefined ? { kind: "lb", value: item.startLb } : undefined), why: item.startLb === undefined && item.measure === "load" ? "First time: pick a weight you could do 2 more reps with" : undefined };
 
-  const key = item.measure === "seconds" ? "seconds" : "reps";
+  const amountIn = (s: SetRecord) => amountOf(s, item.measure);
+  const more = isDistance(item.measure) ? 5 : 1;
   const from = Array.from({ length: n }, (_, i) => last.sets[i] ?? last.sets[last.sets.length - 1]);
   const shift = (load: Load | undefined, by: number): Load | undefined =>
     load?.kind === "lb" ? { kind: "lb", value: Math.max(0, load.value + by) } : load;
-  const make = (by: number, amount: (s: SetRecord) => number) => from.map((s) => ({ ...(s.load ? { load: shift(s.load, by) } : {}), [key]: amount(s) }));
+  const make = (by: number, amount: (s: SetRecord) => number) => from.map((s) => ({ ...(s.load ? { load: shift(s.load, by) } : {}), ...amountPatch(item.measure, amount(s)) }));
 
   if (last.pain !== undefined && last.pain >= 4) return { sets: make(-item.step, () => item.min), why: `Pain was ${last.pain} last time, so go lighter` };
   if (light) return { sets: make(0, () => item.min), why: "Light week: one less set, same weight" };
-  const full = last.sets.length >= item.sets && last.sets.every((s) => (s[key] ?? 0) >= item.max);
+  const full = last.sets.length >= item.sets && last.sets.every((s) => (amountIn(s) ?? 0) >= item.max);
   if (full && item.step > 0 && last.sets.every((s) => s.load?.kind === "lb")) return { sets: make(item.step, () => item.min), why: `Up ${item.step} lb: you hit ${item.max} on every set` };
-  return { sets: make(0, (s) => Math.min(item.max, Math.max(item.min, (s[key] ?? item.min - 1) + 1))) };
+  return { sets: make(0, (s) => Math.min(item.max, Math.max(item.min, (amountIn(s) ?? item.min - more) + more))) };
 }
 
 /** A logged lift's sets; logs from earlier versions expand to identical sets. */
@@ -223,6 +225,22 @@ export function liftSets(e: TrainingExercise): SetRecord[] {
     ...(e.weightLb !== undefined ? { load: { kind: "lb" as const, value: e.weightLb } } : {}),
     ...(e.reps !== undefined ? { reps: e.reps } : {}),
   }));
+}
+
+const kindOf = (m: Measure) => (m === "load" ? "reps" : m);
+
+/** The same exercise counted another way, with a sensible range for it. */
+export function withMeasure(item: PlanItem, measure: Measure): PlanItem {
+  if (kindOf(item.measure) === kindOf(measure)) return { ...item, measure };
+  const usual = Object.values(DEFAULT_PLAN.lists).flat().find((i) => sameName(i.name, item.name) && kindOf(i.measure) === kindOf(measure));
+  const [min, max] = usual ? [usual.min, usual.max] : measure === "feet" ? [50, 100] : isDistance(measure) ? [20, 40] : measure === "seconds" ? [20, 30] : [8, 12];
+  return { ...item, measure, min, max };
+}
+
+/** Today's list with one exercise swapped. A recorded one stays, with its stand-in after it. */
+export function swapItem(items: PlanItem[], old: string, next: PlanItem, keepOld: boolean): PlanItem[] {
+  if (!items.some((i) => sameName(i.name, old))) return [...items, next];
+  return items.flatMap((i) => (sameName(i.name, old) ? (keepOld ? [i, next] : [next]) : [i]));
 }
 
 export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -236,14 +254,18 @@ export function lastLift(plan: Plan, name: string, logs: readonly TrainingLog[],
   return (found.find((f) => !f.light) ?? found[0])?.e;
 }
 
+/** A lift over time, in the way it was last counted. `mixed` means some earlier sets were counted another way. */
 export function liftProgress(name: string, logs: readonly TrainingLog[]) {
-  return logs
-    .flatMap((l) => (l.exercises ?? []).filter((e) => sameName(e.name, name)).map((e) => ({ date: l.date, sets: liftSets(e) })))
+  const days = logs
+    .flatMap((l) => (l.exercises ?? []).filter((e) => sameName(e.name, name)).map((e) => ({ date: l.date, sets: liftSets(e), measure: e.measure })))
     .filter((p) => p.sets.length)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .map(({ date, sets }) => {
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const latest = days[days.length - 1];
+  const measure = latest ? measureOf(latest.sets, latest.measure ?? "reps") : "reps";
+  const data = days.map(({ date, sets }) => {
       const loads = sets.flatMap((s) => (s.load?.kind === "lb" ? [s.load.value] : []));
-      const amounts = sets.flatMap((s) => s.reps ?? s.seconds ?? []);
+      const amounts = sets.flatMap((s) => amountOf(s, measure) ?? []);
       return { date, load: loads.length ? Math.max(...loads) : null, reps: amounts.length ? Math.max(...amounts) : null };
     });
+  return { data, measure, mixed: days.some((d) => kindOf(measureOf(d.sets, measure)) !== kindOf(measure)) };
 }

@@ -3,7 +3,7 @@ import { useId, useState, type ReactNode } from "react";
 import { Keypad } from "@/components/app/Keypad";
 import { Button, Field, Modal, Scale } from "@/components/app/ui";
 import {
-  amountKey,
+  amountName,
   canFill,
   columnCount,
   fillFromTarget,
@@ -12,11 +12,13 @@ import {
   recordedSets,
   setValue,
   suggestion,
+  usesWeight,
+  writtenRows,
   type Cell,
   type PlannerRow,
 } from "@/lib/planner";
-import { loadLabel } from "@/lib/stats";
-import type { Band, Load } from "@/lib/types";
+import { amountOf, amountPatch, isDistance, loadLabel, UNIT_SHORT } from "@/lib/stats";
+import type { Band, Load, Measure } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** The set table for one part of the day, with its number pad and exercise details. */
@@ -26,12 +28,13 @@ export function SetSheet({
   bands,
   active,
   onActive,
-  action = "Swap",
+  locked = false,
   swapsFor,
   onSwap,
   onAdd,
   inPlan,
   onPlanChange,
+  onMeasure,
 }: {
   rows: PlannerRow[];
   onChange: (rows: PlannerRow[]) => void;
@@ -39,20 +42,23 @@ export function SetSheet({
   /** Only one sheet on the page has its number pad open */
   active: boolean;
   onActive: (open: boolean) => void;
-  /** The small link beside each exercise */
-  action?: string;
+  /** An upcoming day: exercises can be changed, but nothing recorded */
+  locked?: boolean;
   swapsFor: (name: string) => string[];
   onSwap: (index: number, name: string, always: boolean) => void;
   /** Shows the picker; call `add` with the new row */
   onAdd: (close: () => void) => ReactNode;
   inPlan: (name: string) => boolean;
   onPlanChange: (index: number, keep: boolean) => void;
+  onMeasure: (index: number, measure: Measure) => void;
 }) {
   const sheet = useId();
   const [openCell, setCell] = useState<Cell | null>(null);
   /** Digits typed in the open box; null until something is typed */
   const [typed, setTyped] = useState<string | null>(null);
   const [details, setDetails] = useState<number | null>(null);
+  /** The replacement being picked in the details */
+  const [swapTo, setSwapTo] = useState("");
   const [adding, setAdding] = useState(false);
   const cell = active && openCell && rows[openCell.row] ? openCell : null;
 
@@ -69,7 +75,7 @@ export function SetSheet({
   }
 
   const activeRow = cell ? rows[cell.row] : undefined;
-  const activeKey = amountKey(activeRow?.measure ?? "reps");
+  const measure = activeRow?.measure ?? "reps";
   const activeSet = cell && activeRow ? activeRow.sets[cell.set] : undefined;
   const hint = cell && activeRow ? suggestion(activeRow, cell.set) : {};
   const upcoming = cell ? nextCell(rows, cell) : null;
@@ -79,7 +85,7 @@ export function SetSheet({
     setTyped(text);
     const n = text === "" || text === "." ? undefined : Number(text);
     patchRow(cell.row, (r) =>
-      setValue(r, cell.set, cell.field === "load" ? { load: n === undefined ? undefined : { kind: "lb", value: n } } : { [activeKey]: n }),
+      setValue(r, cell.set, cell.field === "load" ? { load: n === undefined ? undefined : { kind: "lb", value: n } } : amountPatch(measure, n)),
     );
   }
 
@@ -88,25 +94,25 @@ export function SetSheet({
       const load = activeSet?.load ?? (withHint ? hint.load : undefined);
       return load?.kind === "lb" ? load.value : undefined;
     }
-    return activeSet?.[activeKey] ?? (withHint ? hint[activeKey] : undefined);
+    return amountOf(activeSet, measure) ?? (withHint ? amountOf(hint, measure) : undefined);
   }
 
   function onDigit(d: string) {
     const isWeight = cell?.field === "load";
     if (d === "." && (!isWeight || typed?.includes("."))) return;
     const text = `${typed ?? ""}${d}`;
-    if (text.replace(".", "").length > (isWeight ? 4 : 3)) return;
+    if (text.replace(".", "").length > (isWeight || isDistance(measure) ? 4 : 3)) return;
     writeNumber(text.replace(/^0+(?=\d)/, ""));
   }
 
   function onNext() {
     if (!cell) return;
     let next = rows;
-    const value = cell.field === "load" ? activeSet?.load : activeSet?.[activeKey];
-    const grey = cell.field === "load" ? hint.load : hint[activeKey];
+    const value = cell.field === "load" ? activeSet?.load : amountOf(activeSet, measure);
+    const grey = cell.field === "load" ? hint.load : amountOf(hint, measure);
     // An untouched box takes the grey value. One that was just cleared stays blank.
     if (value === undefined && grey !== undefined && typed === null) {
-      next = rows.map((r, i) => (i === cell.row ? setValue(r, cell.set, cell.field === "load" ? { load: hint.load } : { [activeKey]: hint[activeKey] }) : r));
+      next = rows.map((r, i) => (i === cell.row ? setValue(r, cell.set, cell.field === "load" ? { load: hint.load } : amountPatch(measure, amountOf(hint, measure))) : r));
       onChange(next);
     }
     open(nextCell(next, cell));
@@ -121,7 +127,7 @@ export function SetSheet({
     } else if (canFill(row)) {
       patchRow(i, fillFromTarget);
       open(null);
-    } else open({ row: i, set: 0, field: row.measure === "load" ? "load" : "amount" });
+    } else open({ row: i, set: 0, field: usesWeight(row.measure) ? "load" : "amount" });
   }
 
   const detail = details !== null ? rows[details] : undefined;
@@ -137,10 +143,11 @@ export function SetSheet({
           bands={bands}
           cell={cell?.row === i ? cell : null}
           typed={typed}
-          action={action}
+          locked={locked}
           onTick={() => tick(i)}
           onDetails={() => {
             open(null);
+            setSwapTo("");
             setDetails(i);
           }}
           onCell={(set, field) => open({ row: i, set, field })}
@@ -160,7 +167,7 @@ export function SetSheet({
 
       {cell && activeRow && (
         <Keypad
-          title={`Set ${cell.set + 1} ${cell.field === "load" ? "weight" : activeKey}`}
+          title={`Set ${cell.set + 1} ${cell.field === "load" ? "weight" : isDistance(measure) ? measure : amountName(measure)}`}
           hint={activeRow.name}
           weight={cell.field === "load"}
           load={activeSet?.load}
@@ -183,14 +190,35 @@ export function SetSheet({
         {detail && details !== null && (
           <div className="space-y-5">
             <Swap
-              key={detail.name}
-              options={swapsFor(detail.name)}
-              onSwap={(name, always) => {
-                if (recordedSets(detail).length && !window.confirm(`Swap to ${name}? The sets recorded for ${detail.name} on this page will be cleared.`)) return;
-                onSwap(details, name, always);
+              name={swapTo}
+              onName={setSwapTo}
+              keeps={writtenRows([detail]).length > 0 ? detail.name : null}
+              options={swapsFor(detail.name).filter((o) => !rows.some((r) => r.name === o))}
+              locked={locked}
+              onSwap={(always) => {
+                onSwap(details, swapTo.trim(), always);
                 setDetails(null);
               }}
             />
+            {/* While a replacement is picked, only its two buttons show, so nothing else can be tapped by mistake. */}
+            {!swapTo.trim() && (
+              <>
+            <div>
+              <span className="label">Count it in</span>
+              <div className="flex flex-wrap gap-2">
+                {(["load", "yards", "meters", "feet", "seconds"] as const).map((m) => {
+                  const on = detail.measure === m || (m === "load" && detail.measure === "reps");
+                  return (
+                    <button key={m} type="button" aria-pressed={on} className={cn("min-h-10 border px-3 text-sm", on ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-border")} onClick={() => !on && onMeasure(details, m)}>
+                      {m === "load" ? "Reps" : m[0].toUpperCase() + m.slice(1)}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-sm text-muted-foreground">Used from now on. Workouts on other days keep what you recorded.</p>
+            </div>
+            {!locked && (
+              <>
             <div>
               <span className="label">Shoulder pain during (0 to 10)</span>
               <Scale value={detail.pain} onChange={(pain) => patchRow(details, (r) => ({ ...r, pain }))} max={10} label="Pain during exercise" danger />
@@ -202,6 +230,8 @@ export function SetSheet({
             <Field label="Note">
               <input className="field" value={detail.note ?? ""} onChange={(e) => patchRow(details, (r) => ({ ...r, note: e.target.value || undefined }))} />
             </Field>
+              </>
+            )}
             <label className="flex min-h-11 items-center gap-3 text-[15px]">
               <input type="checkbox" className="h-5 w-5 accent-[var(--primary)]" checked={inPlan(detail.name)} onChange={(e) => onPlanChange(details, e.target.checked)} />
               Do this every week
@@ -215,12 +245,14 @@ export function SetSheet({
                   setDetails(null);
                 }}
               >
-                Skip today
+                {locked ? "Skip this day" : "Skip today"}
               </Button>
               <Button variant="primary" className="flex-1" onClick={() => setDetails(null)}>
                 Done
               </Button>
             </div>
+              </>
+            )}
           </div>
         )}
       </Modal>
@@ -232,25 +264,25 @@ export function SetSheet({
   );
 }
 
-function Swap({ options, onSwap }: { options: string[]; onSwap: (name: string, always: boolean) => void }) {
-  const [name, setName] = useState("");
+function Swap({ name, onName, options, keeps, locked, onSwap }: { name: string; onName: (name: string) => void; options: string[]; keeps: string | null; locked: boolean; onSwap: (always: boolean) => void }) {
   return (
     <div>
       <span className="label">Swap for</span>
       <div className="flex flex-wrap gap-2">
         {options.map((o) => (
-          <button key={o} type="button" aria-pressed={name === o} className={cn("min-h-10 border px-3 text-sm", name === o ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-border")} onClick={() => setName(name === o ? "" : o)}>
+          <button key={o} type="button" aria-pressed={name === o} className={cn("min-h-10 border px-3 text-sm", name === o ? "border-primary bg-primary font-semibold text-primary-foreground" : "border-border")} onClick={() => onName(name === o ? "" : o)}>
             {o}
           </button>
         ))}
       </div>
-      <input className="field" placeholder="Or type another exercise" aria-label="Another exercise" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="field" placeholder="Or type another exercise" aria-label="Another exercise" value={name} onChange={(e) => onName(e.target.value)} />
+      {name.trim() && keeps && <p className="mt-3 text-sm text-muted-foreground">The sets you recorded for {keeps} stay on this page.</p>}
       {name.trim() && (
         <div className="mt-3 flex gap-2">
-          <Button variant="primary" className="flex-1" onClick={() => onSwap(name.trim(), false)}>
-            Just today
+          <Button variant="primary" className="flex-1" onClick={() => onSwap(false)}>
+            {locked ? "Just this day" : "Just today"}
           </Button>
-          <Button className="flex-1" onClick={() => onSwap(name.trim(), true)}>
+          <Button className="flex-1" onClick={() => onSwap(true)}>
             From now on
           </Button>
         </div>
@@ -283,7 +315,7 @@ function ExerciseRow({
   bands,
   cell,
   typed,
-  action,
+  locked,
   onTick,
   onDetails,
   onCell,
@@ -294,13 +326,14 @@ function ExerciseRow({
   bands: Band[];
   cell: Cell | null;
   typed: string | null;
-  action: string;
+  locked: boolean;
   onTick: () => void;
   onDetails: () => void;
   onCell: (set: number, field: "load" | "amount") => void;
 }) {
   const { name } = row;
-  const key = amountKey(row.measure);
+  const { measure } = row;
+  const suffix = isDistance(measure) ? UNIT_SHORT[measure] : measure === "seconds" ? "s" : null;
   const done = isDone(row);
 
   return (
@@ -311,6 +344,7 @@ function ExerciseRow({
           role="checkbox"
           aria-checked={done}
           aria-label={canFill(row) ? `${name}: did it as planned` : `${name}: start`}
+          disabled={locked}
           className="-ml-2 flex h-12 w-10 shrink-0 items-center justify-center"
           onClick={onTick}
         >
@@ -323,7 +357,7 @@ function ExerciseRow({
             {name}
             {row.hint && <span className="mt-0.5 block text-[13px] font-normal leading-snug text-muted-foreground">{row.hint}</span>}
           </span>
-          <span className="shrink-0 text-sm text-muted-foreground underline decoration-border underline-offset-4">{row.pain === undefined ? action : `Pain ${row.pain}`}</span>
+          <span className="shrink-0 text-[13px] text-muted-foreground underline decoration-border underline-offset-4">{row.pain === undefined ? "Swap / edit" : `Pain ${row.pain}`}</span>
         </button>
       </div>
 
@@ -336,14 +370,15 @@ function ExerciseRow({
           const box = (field: "load" | "amount") => {
             const active = cell?.set === set && cell.field === field;
             const typing = active && typed !== null;
-            const value = field === "load" ? s?.load : s?.[key];
-            const ghost = field === "load" ? grey.load : grey[key];
+            const value = field === "load" ? s?.load : amountOf(s, measure);
+            const ghost = field === "load" ? grey.load : amountOf(grey, measure);
             const shown = value ?? ghost;
-            const unit = field === "load" ? "weight" : key;
+            const unit = field === "load" ? "weight" : amountName(measure);
             const spoken = shown === undefined ? "blank" : typeof shown === "number" ? shown : loadLabel(shown);
             return (
               <button
                 type="button"
+                disabled={locked}
                 aria-label={`${name}, set ${set + 1} ${unit}: ${spoken}${value === undefined && ghost !== undefined ? " planned" : ""}`}
                 className={cn(
                   "flex h-11 min-w-0 items-center justify-center px-1 text-[16px] tabular-nums",
@@ -356,11 +391,11 @@ function ExerciseRow({
                 {typing ? (
                   typed
                 ) : shown === undefined ? (
-                  <span className="text-[11px] text-ghost">{field === "load" ? "wt" : key === "seconds" ? "sec" : "rep"}</span>
+                  <span className="text-[11px] text-ghost">{field === "load" ? "wt" : measure === "seconds" ? "sec" : (suffix ?? "rep")}</span>
                 ) : typeof shown === "number" ? (
                   <>
                     {shown}
-                    {key === "seconds" && <span className="ml-0.5 text-[11px] font-normal">s</span>}
+                    {suffix && <span className="ml-0.5 text-[11px] font-normal">{suffix}</span>}
                   </>
                 ) : (
                   <LoadText load={shown} bands={bands} />

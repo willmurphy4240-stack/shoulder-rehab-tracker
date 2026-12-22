@@ -19,14 +19,15 @@ import {
   plannedDay,
   runTarget,
   sameName,
-  usesShoulder,
+  swapItem,
+  withMeasure,
   type Plan,
   type PlanItem,
   type PlanList,
   type PtKind,
 } from "@/lib/plan";
-import { recordedSets, writtenRows, type PlannerRow } from "@/lib/planner";
-import { entrySets, setsLabel, summarizeSets } from "@/lib/stats";
+import { convertRow, recordedSets, writtenRows, type PlannerRow } from "@/lib/planner";
+import { amountOf, amountPatch, entrySets, isDistance, measureOf, setsLabel, summarizeSets, UNIT_SHORT } from "@/lib/stats";
 import { didRun, formatPace, getTrainingType, TRAINING_TYPES, type TrainingExercise, type TrainingLog, type TrainingType } from "@/lib/training";
 import type { Band, Exercise, Session, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -147,9 +148,9 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
         {settings && !future && <PainToday date={date} />}
       </div>
 
-      {future && <p className="mt-4 text-sm text-muted-foreground">Coming up. You can record it on the day.</p>}
+      {future && <p className="mt-4 text-sm text-muted-foreground">Coming up. You can swap exercises now, and record on the day.</p>}
 
-      <div inert={future} className={cn(future && "opacity-80")}>
+      <div>
         {settings ? (
           <>
             <SectionHead title={pt ? `PT ${pt}` : "PT"} note={pt ? undefined : "Off day"}>
@@ -227,7 +228,10 @@ interface PartProps {
   onActive: (open: boolean) => void;
 }
 
-const range = (item: PlanItem) => `${item.min === item.max ? item.min : `${item.min} to ${item.max}`}${item.measure === "seconds" ? " sec" : ""}`;
+const range = (item: PlanItem) => `${item.min === item.max ? item.min : `${item.min} to ${item.max}`}${item.measure === "seconds" ? " sec" : isDistance(item.measure) ? ` ${UNIT_SHORT[item.measure]}` : ""}`;
+
+/** Notes about reps don't apply to a distance. */
+const cueFor = (item: PlanItem) => (isDistance(item.measure) && item.cue?.startsWith("Reps") ? undefined : item.cue);
 
 /** What a page lists: today's own list if it was changed, else the plan; plus anything already recorded. */
 function mergeRows<T>(items: PlanItem[], saved: T[], nameOf: (t: T) => string, toRow: (item: PlanItem, saved?: T) => PlannerRow, loose: (saved: T) => PlannerRow): PlannerRow[] {
@@ -241,10 +245,11 @@ function mergeRows<T>(items: PlanItem[], saved: T[], nameOf: (t: T) => string, t
 
 const itemFromName = (name: string, like?: PlanItem): PlanItem => ({
   name,
-  measure: like?.measure ?? "load",
+  // A stand-in for something counted by distance is usually counted in reps.
+  measure: like && !isDistance(like.measure) ? like.measure : "load",
   sets: like?.sets ?? 3,
-  min: like?.min ?? 8,
-  max: like?.max ?? 12,
+  min: like && !isDistance(like.measure) ? like.min : 8,
+  max: like && !isDistance(like.measure) ? like.max : 12,
   step: like?.step || 5,
   cue: undefined,
   swaps: like ? [like.name, ...(like.swaps ?? []).filter((s) => !sameName(s, name))] : undefined,
@@ -254,7 +259,8 @@ const itemFromName = (name: string, like?: PlanItem): PlanItem => ({
 
 function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active, onActive }: PartProps & { kind: PtKind | null; sessionId?: number; bandsOwner: Settings }) {
   const list: PlanList = kind === "mobility" ? "ptMobility" : "ptStrength";
-  const store = `${date}:${list}`;
+  const store = `${date}:${kind === null ? `pt-${sessionId}` : list}`;
+  const future = date > today;
   const doc = useRef<{ id?: number; note?: string }>({ id: sessionId });
   const items = useRef<PlanItem[]>([]);
   const [rows, setRows] = useState<PlannerRow[] | null>(null);
@@ -262,18 +268,20 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
   const [library, setLibrary] = useState<Exercise[]>([]);
   const { save, failed } = useSaveQueue();
 
-  async function rowFor(item: PlanItem, lib: Exercise[], last: Awaited<ReturnType<typeof previousWork>>["last"]): Promise<PlannerRow> {
-    const ex = lib.find((e) => sameName(e.name, item.name));
+  async function rowFor(planned: PlanItem, lib: Exercise[], last: Awaited<ReturnType<typeof previousWork>>["last"]): Promise<PlannerRow> {
+    const ex = lib.find((e) => sameName(e.name, planned.name));
+    const item = withMeasure(planned, ex?.measure ?? planned.measure);
     const before = ex ? last.get(ex.id!) : undefined;
-    const measure = ex?.measure ?? item.measure;
+    const { measure } = item;
+    const same = before ? entrySets(before).map((s) => (amountOf(s, measure) === undefined ? { load: s.load, ...amountPatch(measure, item.min) } : s)) : undefined;
     return {
       name: ex?.name ?? item.name,
       measure,
       exerciseId: ex?.id,
       sets: [],
       // PT decides when the shoulder work gets harder, so this repeats last time.
-      target: before ? entrySets(before) : Array.from({ length: item.sets }, () => ({ [measure === "seconds" ? "seconds" : "reps"]: item.min })),
-      hint: [`${item.sets} × ${range(item)}`, before && `Last ${setsLabel(before, measure)}`, item.cue].filter(Boolean).join(". "),
+      target: same ?? Array.from({ length: item.sets }, () => amountPatch(measure, item.min)),
+      hint: [`${item.sets} × ${range(item)}`, before && `Last ${setsLabel(before, measure)}`, cueFor(item)].filter(Boolean).join(". "),
     };
   }
 
@@ -286,14 +294,14 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
       const nameOf = (exId: number) => lib.find((e) => e.id === exId)?.name ?? "Unknown exercise";
       const archived = (n: string) => lib.some((e) => e.archived && sameName(e.name, n));
       // A finished past page shows what was done, not what the plan says now.
-      const chosen = kind === null || (session && date < today) ? [] : (dayStore.get<PlanItem[]>(store) ?? plan.lists[list].filter((i) => !archived(i.name)));
+      const chosen = dayStore.get<PlanItem[]>(store) ?? (kind === null || (session && date < today) ? [] : plan.lists[list].filter((i) => !archived(i.name)));
       const base = new Map(await Promise.all(chosen.map(async (i) => [i.name, await rowFor(i, lib, work.last)] as const)));
       if (cancelled) return;
       const recorded = (e: (typeof entries)[number], r?: PlannerRow): PlannerRow => ({
         target: [],
         ...r,
         name: nameOf(e.exerciseId),
-        measure: lib.find((x) => x.id === e.exerciseId)?.measure ?? "reps",
+        measure: measureOf(entrySets(e), lib.find((x) => x.id === e.exerciseId)?.measure ?? "reps"),
         exerciseId: e.exerciseId,
         sets: entrySets(e),
         rir: e.rir,
@@ -315,6 +323,7 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
   function commit(next: PlannerRow[], nextNote = note) {
     setRows(next);
     setNote(nextNote);
+    if (future) return;
     save(async () => {
       const written = writtenRows(next);
       if (!written.length) {
@@ -354,15 +363,31 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
         bands={bands}
         active={active}
         onActive={onActive}
-        action="Pain?"
+        locked={future}
         swapsFor={(name) => items.current.find((i) => sameName(i.name, name))?.swaps ?? library.filter((e) => !e.archived && !rows.some((r) => sameName(r.name, e.name))).map((e) => e.name).slice(0, 6)}
         onSwap={async (i, name, always) => {
           const old = rows[i].name;
           const next = itemFromName(name, items.current.find((x) => sameName(x.name, old)) ?? { name: old, measure: rows[i].measure, sets: 3, min: 10, max: 15, step: 0 });
           if (always) await editList(list, plan, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
-          keepList(items.current.map((x) => (sameName(x.name, old) ? next : x)));
+          const keepOld = writtenRows([rows[i]]).length > 0;
+          keepList(swapItem(items.current, old, next, keepOld));
           const row = await newRow(next);
-          commit(rows.map((r, j) => (j === i ? row : r)));
+          commit(rows.flatMap((r, j) => (j === i ? (keepOld ? [r, row] : [row]) : [r])));
+        }}
+        onMeasure={async (i, measure) => {
+          const row = rows[i];
+          const ex = library.find((e) => sameName(e.name, row.name));
+          if (ex) {
+            await db.exercises.update(ex.id!, { measure });
+            setLibrary(await db.exercises.toArray());
+          }
+          const change = (x: PlanItem) => (sameName(x.name, row.name) ? withMeasure(x, measure) : x);
+          if (plan.lists[list].some((x) => sameName(x.name, row.name))) await editList(list, plan, (l) => l.map(change));
+          if (items.current.length) keepList(items.current.map(change));
+          const item = withMeasure(items.current.find((x) => sameName(x.name, row.name)) ?? { ...itemFromName(row.name), measure: row.measure }, measure);
+          const { sets, rir, pain, note } = convertRow(row, measure);
+          const fresh = await newRow(item);
+          commit(rows.map((r, j) => (j === i ? { ...fresh, exerciseId: row.exerciseId ?? fresh.exerciseId, sets, rir, pain, note } : r)));
         }}
         inPlan={(name) => plan.lists[list].some((x) => sameName(x.name, name))}
         onPlanChange={(i, keep) => togglePlan(list, plan, rows[i], keep)}
@@ -388,7 +413,7 @@ const togglePlan = (list: PlanList, plan: Plan, row: PlannerRow, keep: boolean) 
   editList(list, plan, (l) => {
     const rest = l.filter((x) => !sameName(x.name, row.name));
     if (!keep) return rest;
-    return rest.length === l.length ? [...l, { ...itemFromName(row.name), measure: row.measure, ...(row.measure === "seconds" ? { min: 20, max: 30 } : {}) }] : l;
+    return rest.length === l.length ? [...l, withMeasure(itemFromName(row.name), row.measure)] : l;
   });
 
 // ---- Lifts and runs ----
@@ -396,7 +421,8 @@ const togglePlan = (list: PlanList, plan: Plan, row: PlannerRow, keep: boolean) 
 function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = false, active, onActive }: PartProps & { type: TrainingType; logId?: number; extra?: boolean }) {
   const kind = getTrainingType(type).kind;
   const list = LIST_FOR[type];
-  const store = `${date}:${type}`;
+  const store = `${date}:${extra ? `log-${logId}` : type}`;
+  const future = date > today;
   const [log, setLog] = useState<TrainingLog>(() => {
     const found = logs.find((l) => l.id === logId);
     if (!found) return { date, type };
@@ -405,7 +431,7 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
   });
   const doc = useRef(log);
   const settled = extra || (logId !== undefined && date < today);
-  const [firstItems] = useState<PlanItem[]>(() => (settled || !list ? [] : (dayStore.get<PlanItem[]>(store) ?? plan.lists[list])));
+  const [firstItems] = useState<PlanItem[]>(() => dayStore.get<PlanItem[]>(store) ?? (settled || !list ? [] : plan.lists[list]));
   const items = useRef(firstItems);
   const { save, failed } = useSaveQueue();
   const templates = useLiveQuery(() => db.trainingTemplates.where("type").equals(type).toArray(), [type], []);
@@ -419,11 +445,11 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
       measure: item.measure,
       sets: [],
       target: goal.sets,
-      hint: [`${goal.sets.length} × ${range(item)}`, sets.length > 0 && `Last ${setsLabel({ sets: 0, load: { kind: "none" }, setList: sets }, item.measure)}`, goal.why ?? item.cue].filter(Boolean).join(". "),
+      hint: [`${goal.sets.length} × ${range(item)}`, sets.length > 0 && `Last ${setsLabel({ sets: 0, load: { kind: "none" }, setList: sets }, item.measure)}`, goal.why ?? cueFor(item)].filter(Boolean).join(". "),
     };
   }
   const recorded = (e: TrainingExercise, r?: PlannerRow): PlannerRow => ({
-    target: [], measure: e.measure ?? (e.weightLb !== undefined ? "load" : "reps"), ...r, name: e.name, sets: liftSets(e), rir: e.rir, pain: e.pain, note: e.note,
+    target: [], ...r, measure: measureOf(liftSets(e), e.measure ?? (e.weightLb !== undefined ? "load" : "reps")), name: e.name, sets: liftSets(e), rir: e.rir, pain: e.pain, note: e.note,
   });
 
   const [rows, setRows] = useState<PlannerRow[]>(() =>
@@ -432,6 +458,7 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
 
   /** Saves the whole record, or removes it once there's nothing left on it. */
   function commit(patch: Partial<TrainingLog>, nextRows = rows) {
+    if (future) return setRows(nextRows);
     const exercises = writtenRows(nextRows).map((r): TrainingExercise => {
       const s = summarizeSets(recordedSets(r), bands);
       return { name: r.name, measure: r.measure, sets: s.sets || undefined, reps: s.reps, weightLb: s.load.kind === "lb" ? s.load.value : undefined, setList: s.setList, rir: r.rir, pain: r.pain, note: r.note || undefined };
@@ -457,6 +484,12 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
     dayStore.set(store, next);
   };
   const all = Object.values(plan.lists).flat();
+  /** Counts an exercise by distance if that's how it was done last time. */
+  const remembered = (item: PlanItem) => {
+    const last = lastLift(plan, item.name, logs, date, log.id);
+    const measure = last && measureOf(liftSets(last), item.measure);
+    return isDistance(measure) ? withMeasure(item, measure) : item;
+  };
   const names = [...new Set([...(["lower", "upper", "back", "neck"] as const).flatMap((l) => plan.lists[l].flatMap((i) => [i.name, ...(i.swaps ?? [])])), ...logs.flatMap((l) => (l.exercises ?? []).map((e) => e.name))])].sort();
 
   const lifts = (
@@ -469,14 +502,24 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
       bands={bands}
       active={active}
       onActive={onActive}
-      action={usesShoulder(type) ? "Pain?" : "Swap"}
-      swapsFor={(name) => all.find((i) => sameName(i.name, name))?.swaps ?? []}
+      locked={future}
+      swapsFor={(name) => items.current.find((i) => sameName(i.name, name))?.swaps ?? all.find((i) => sameName(i.name, name))?.swaps ?? []}
       onSwap={async (i, name, always) => {
         const old = rows[i].name;
-        const next = itemFromName(name, items.current.find((x) => sameName(x.name, old)));
+        const next = remembered(itemFromName(name, items.current.find((x) => sameName(x.name, old)) ?? all.find((x) => sameName(x.name, old))));
         if (always && list) await editList(list, plan, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
-        keepList(items.current.map((x) => (sameName(x.name, old) ? next : x)));
-        commit({}, rows.map((r, j) => (j === i ? rowFor(next) : r)));
+        const keepOld = writtenRows([rows[i]]).length > 0;
+        keepList(swapItem(items.current, old, next, keepOld));
+        commit({}, rows.flatMap((r, j) => (j === i ? (keepOld ? [r, rowFor(next)] : [rowFor(next)]) : [r])));
+      }}
+      onMeasure={async (i, measure) => {
+        const row = rows[i];
+        const change = (x: PlanItem) => (sameName(x.name, row.name) ? withMeasure(x, measure) : x);
+        if (list && plan.lists[list].some((x) => sameName(x.name, row.name))) await editList(list, plan, (l) => l.map(change));
+        if (items.current.length) keepList(items.current.map(change));
+        const item = withMeasure([...items.current, ...all].find((x) => sameName(x.name, row.name)) ?? { ...itemFromName(row.name), measure: row.measure }, measure);
+        const { sets, rir, pain, note } = convertRow(row, measure);
+        commit({}, rows.map((r, j) => (j === i ? { ...rowFor(item), sets, rir, pain, note } : r)));
       }}
       inPlan={(name) => Boolean(list && plan.lists[list].some((x) => sameName(x.name, name)))}
       onPlanChange={(i, keep) => list && togglePlan(list, plan, rows[i], keep)}
@@ -485,7 +528,7 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
           names={names.filter((n) => !rows.some((r) => sameName(r.name, n)))}
           onPick={(name, timed) => {
             const known = all.find((i) => sameName(i.name, name));
-            const item = known ?? { ...itemFromName(name), ...(timed ? { measure: "seconds" as const, min: 20, max: 30 } : {}) };
+            const item = known ?? (timed ? withMeasure(itemFromName(name), "seconds") : remembered(itemFromName(name)));
             close();
             keepList([...items.current, item]);
             commit({}, [...rows, rowFor(item)]);
@@ -497,7 +540,11 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
 
   return (
     <>
-      {kind === "run" && <RunPart plan={plan} type={type} date={date} today={today} logs={logs} log={log} extra={extra} onChange={commit} />}
+      {kind === "run" && (
+        <div inert={future} className={cn(future && "opacity-80")}>
+          <RunPart plan={plan} type={type} date={date} today={today} logs={logs} log={log} extra={extra} onChange={commit} />
+        </div>
+      )}
       {kind === "run" && (list || rows.length > 0) && <h3 className="label mt-5 mb-0 border-b border-foreground pb-1.5">Then neck</h3>}
       {(kind !== "run" || list || rows.length > 0) && lifts}
       {templates.length > 0 && !extra && kind === "strength" && !writtenRows(rows).length && (
@@ -518,7 +565,7 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
           ))}
         </div>
       )}
-      {(log.id !== undefined || kind !== "strength") && (
+      {!future && (log.id !== undefined || kind !== "strength") && (
         <>
           <Notes value={log.note ?? ""} onChange={(note) => commit({ note: note || undefined })} />
           {log.intervals && <p className="mt-2 text-sm text-muted-foreground">Intervals: {log.intervals}</p>}
