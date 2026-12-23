@@ -16,7 +16,10 @@ import {
   LIST_FOR,
   liftSets,
   nextTarget,
+  canPush,
   plannedDay,
+  pushedFrom,
+  pushWeek,
   runTarget,
   sameName,
   swapItem,
@@ -85,14 +88,14 @@ export function DayPage({ settings }: { settings: Settings | null }) {
   const marked = new Set([...sessions.map((s) => s.date), ...logs.map((l) => l.date)]);
   return (
     <div>
-      <DateHeader date={date} today={today} marked={marked} onGo={go} />
+      <DateHeader plan={plan} date={date} today={today} marked={marked} onGo={go} />
       <Day key={date} date={date} today={today} settings={settings} plan={plan} sessions={sessions} logs={logs} />
     </div>
   );
 }
 
 function Day({ date, today, settings, plan, sessions, logs }: { date: string; today: string; settings: Settings | null; plan: Plan; sessions: Session[]; logs: TrainingLog[] }) {
-  const planned = plannedDay(date);
+  const planned = plannedDay(plan, date);
   const future = date > today;
   const phase = usePhaseStatus(today);
   const [ptChoice, setPtChoice] = useState(() => dayStore.get<PtKind | "off">(`${date}:pt`));
@@ -133,6 +136,10 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
     setTempoAdded(on);
     dayStore.set(`${date}:addTempo`, on);
   }
+  async function push(on: boolean) {
+    const from = on ? date : pushedFrom(plan, date);
+    if (from) await db.transaction("rw", db.plan, async () => db.plan.put(pushWeek((await db.plan.get("plan")) ?? plan, from, on)));
+  }
   function chooseType(v: TrainingType | "rest") {
     setPad(null);
     setTypeChoice(v);
@@ -153,6 +160,20 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
             <p className="text-sm text-muted-foreground">
               Day {day} post-op{date === today && shown && `. Phase ${shown.number}, ${shown.name} (${phase?.status.source === "pt" ? "PT cleared" : "typical, confirm with your PT"})`}
             </p>
+          )}
+          {pushedFrom(plan, date) !== null ? (
+            <p className="text-sm text-muted-foreground">
+              This week is pushed back a day.{" "}
+              <button type="button" className="min-h-9 underline underline-offset-4" onClick={() => void push(false)}>
+                Undo
+              </button>
+            </p>
+          ) : (
+            date >= today && canPush(plan, date) && !onDate.length && (
+              <button type="button" className="min-h-9 text-sm text-muted-foreground underline underline-offset-4" onClick={() => void push(true)}>
+                Push the rest of the week back a day
+              </button>
+            )
           )}
         </section>
         {settings && !future && <PainToday date={date} />}
@@ -703,7 +724,7 @@ const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "Ju
 const SHORT: Record<TrainingType | "rest", string> = { lower: "Legs", speed: "Speed", upper: "Upper", medium: "Easy", back: "Back", long: "Long", tempo: "Tempo", other: "Other", rest: "Rest" };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function DateHeader({ date, today, marked, onGo }: { date: string; today: string; marked: Set<string>; onGo: (d: string) => void }) {
+function DateHeader({ plan, date, today, marked, onGo }: { plan: Plan; date: string; today: string; marked: Set<string>; onGo: (d: string) => void }) {
   const { y, m, d } = parseISODate(date);
   const weekday = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
   const monday = addDays(date, -weekday);
@@ -743,7 +764,7 @@ function DateHeader({ date, today, marked, onGo }: { date: string; today: string
                 <span className={cn("flex h-6 w-6 items-center justify-center rounded-full text-[13px] font-medium tabular-nums", current && "bg-primary text-primary-foreground", !current && dd === today && "ring-1 ring-foreground")}>
                   {parseISODate(dd).d}
                 </span>
-                <span className="text-[9px] sm:text-[11px]">{SHORT[plannedDay(dd).type ?? "rest"]}</span>
+                <span className="text-[9px] sm:text-[11px]">{SHORT[plannedDay(plan, dd).type ?? "rest"]}</span>
                 <span className={cn("h-1 w-1 rounded-full", marked.has(dd) && "bg-foreground")} />
               </button>
             );

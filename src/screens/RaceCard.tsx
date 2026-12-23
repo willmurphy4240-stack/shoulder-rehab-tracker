@@ -6,7 +6,7 @@ import { Card, Empty, Field, NumberInput } from "@/components/app/ui";
 import { usePlan, useToday } from "@/hooks";
 import { addDays, daysBetween, formatDate } from "@/lib/dates";
 import { db } from "@/lib/db";
-import { blockWeek, BLOCK_WEEKS, liftProgress, longRunMiles, runTarget } from "@/lib/plan";
+import { blockWeek, BLOCK_WEEKS, liftProgress, longRunMiles, plannedDay, runTarget } from "@/lib/plan";
 import { measureLabel } from "@/lib/stats";
 import { trainingWeek } from "@/lib/training";
 import { cn } from "@/lib/utils";
@@ -41,18 +41,22 @@ export function RaceCard() {
               .filter((w) => now === null || w >= now)
               .map((w) => {
                 const monday = addDays(raceMonday, (w - BLOCK_WEEKS) * 7);
+                const day = (type: "speed" | "long") => {
+                  const i = [0, 1, 2, 3, 4, 5, 6].find((n) => plannedDay(plan, addDays(monday, n)).type === type);
+                  return i === undefined ? null : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][i];
+                };
                 return (
                   <li key={w} className={cn("grid grid-cols-[64px_1fr] gap-3 border-t border-border py-2 text-sm", w === now && "font-semibold")}>
                     <span className="text-muted-foreground">{formatDate(monday)}</span>
                     <span>
-                      Sat: {w === BLOCK_WEEKS ? race.name : `${longRunMiles(plan, w, logs, today)} mi${w === 11 ? " on the route" : ""}`}
-                      <span className="block font-normal text-muted-foreground">Tue: {runTarget(plan, "speed", addDays(monday, 1), logs, today)?.title}</span>
+                      {day("long") ?? "Sun"}: {w === BLOCK_WEEKS ? race.name : `${longRunMiles(plan, w, logs, today)} mi${w === 11 ? " on the route" : ""}`}
+                      <span className="block font-normal text-muted-foreground">{day("speed") ?? "Tue"}: {runTarget(plan, "speed", addDays(monday, 1), logs, today)?.title}</span>
                     </span>
                   </li>
                 );
               })}
           </ol>
-          <p className="border-t border-border pt-2 text-sm text-muted-foreground">Saturdays adjust to the runs you log, and never grow more than 10% at a time.</p>
+          <p className="border-t border-border pt-2 text-sm text-muted-foreground">Long runs adjust to the runs you log, and never grow more than 10% at a time.</p>
         </details>
       )}
       <details>

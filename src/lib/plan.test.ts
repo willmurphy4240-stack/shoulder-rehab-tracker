@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
-import { blockWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
+import { blockWeek, canPush, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
 import type { TrainingLog } from "./training";
 import type { SetRecord } from "./types";
 
@@ -10,9 +10,21 @@ const bench = plan.lists.upper[0];
 
 describe("the week", () => {
   it("matches the split, with PT two days on and one off", () => {
-    const days = Array.from({ length: 7 }, (_, i) => plannedDay(addDays("2026-12-21", i)));
+    const days = Array.from({ length: 7 }, (_, i) => plannedDay(plan, addDays("2026-12-28", i)));
     expect(days.map((d) => d.type)).toEqual(["lower", "speed", "upper", "medium", "back", "long", null]);
     expect(days.map((d) => d.pt)).toEqual(["strength", "mobility", null, "strength", "mobility", null, null]);
+  });
+  it("moves the rest of the week a day later, and back again", () => {
+    const week = (p: typeof plan, monday: string) => Array.from({ length: 7 }, (_, i) => plannedDay(p, addDays(monday, i)));
+    const travel = week(plan, "2026-12-21");
+    expect(travel.map((d) => d.type)).toEqual(["lower", null, "speed", "upper", "medium", "back", "long"]);
+    expect(travel.map((d) => d.pt)).toEqual(["strength", null, "mobility", null, "strength", "mobility", null]);
+    expect(plannedDay(plan, "2026-12-28").type).toBe("lower");
+    expect(week(pushWeek(plan, "2026-12-22", false), "2026-12-21")[1].type).toBe("speed");
+    expect(week(pushWeek(plan, "2027-01-07", true), "2027-01-04").map((d) => d.type)).toEqual(["lower", "speed", "upper", null, "medium", "back", "long"]);
+    expect(canPush(plan, "2026-12-23")).toBe(false);
+    expect(canPush(plan, "2027-01-05")).toBe(true);
+    expect(canPush(plan, "2027-03-16")).toBe(false);
   });
   it("counts 13 weeks to race day", () => {
     expect(blockWeek(plan, "2026-12-21")).toBe(1);

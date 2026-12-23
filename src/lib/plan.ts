@@ -29,6 +29,8 @@ export interface Plan {
   longestRunMi: number;
   longestRunDate: ISODate;
   lists: Record<PlanList, PlanItem[]>;
+  /** Weeks pushed back a day, by their Monday: the first day moved, or null once undone */
+  pushed?: Record<ISODate, ISODate | null>;
 }
 
 const lift = (name: string, sets: number, min: number, max: number, step: number, more: Partial<PlanItem> = {}): PlanItem => ({
@@ -93,9 +95,33 @@ export const usesShoulder = (type: TrainingType) => type === "upper" || type ===
 /** PT runs two days on, one off from Monday, and starts over on Thursday. */
 const PT_WEEK: Array<PtKind | null> = ["strength", "mobility", null, "strength", "mobility", null, null];
 
-export function plannedDay(date: ISODate): { type: TrainingType | null; pt: PtKind | null } {
-  const i = trainingWeek(date).findIndex((d) => d.date === date);
-  return { type: trainingWeek(date)[i].plan?.id ?? null, pt: PT_WEEK[i] };
+/** Travel week over Christmas 2026: Tuesday onward moved a day later. */
+const PUSHED_WEEKS: Record<ISODate, ISODate> = { "2026-12-21": "2026-12-22" };
+
+/** The day this week was pushed back from, if it was. */
+export function pushedFrom(plan: Plan, date: ISODate): ISODate | null {
+  const monday = trainingWeek(date)[0].date;
+  const saved = plan.pushed?.[monday];
+  return saved === undefined ? (PUSHED_WEEKS[monday] ?? null) : saved;
+}
+
+/** Pushes this day and the rest of its week a day later (Sunday's rest gives way), or undoes it. */
+export const pushWeek = (plan: Plan, date: ISODate, on: boolean): Plan => ({
+  ...plan,
+  pushed: { ...plan.pushed, [trainingWeek(date)[0].date]: on ? date : null },
+});
+
+/** Race day can't move, and Sunday has nothing to push. */
+export const canPush = (plan: Plan, date: ISODate) =>
+  pushedFrom(plan, date) === null && plannedDay(plan, date).type !== null && trainingWeek(date)[0].date !== trainingWeek(plan.race.date)[0].date;
+
+export function plannedDay(plan: Plan, date: ISODate): { type: TrainingType | null; pt: PtKind | null } {
+  const from = pushedFrom(plan, date);
+  if (date === from) return { type: null, pt: null };
+  const source = from && date > from ? addDays(date, -1) : date;
+  const week = trainingWeek(source);
+  const i = week.findIndex((d) => d.date === source);
+  return { type: week[i].plan?.id ?? null, pt: PT_WEEK[i] };
 }
 
 // ---- The race block: 13 weeks, counted back from race week ----
