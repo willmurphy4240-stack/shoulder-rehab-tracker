@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
-import { blockWeek, canPush, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
+import { blockWeek, canPush, currentPlan, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
 import type { TrainingLog } from "./training";
 import type { SetRecord } from "./types";
 
@@ -137,5 +137,22 @@ describe("swapping", () => {
     const names = (keep: boolean) => swapItem(plan.lists.lower, "Belt squat", next, keep).slice(0, 2).map((i) => i.name);
     expect(names(false)).toEqual(["Leg press", "Hack squat"]);
     expect(names(true)).toEqual(["Belt squat", "Leg press"]);
+  });
+});
+
+describe("moving to the PT protocol", () => {
+  const named = (...names: string[]) => names.map((name) => ({ ...plan.lists.ptStrength[0], name }));
+  const starter = named("Band external rotation", "Side-lying external rotation", "Prone Y raises", "Serratus punch");
+  it("replaces an untouched starter list and nothing else", () => {
+    const mine = named("What my PT gave me");
+    const lower = plan.lists.lower.slice(1);
+    const now = currentPlan({ ...plan, lists: { ...plan.lists, lower, ptStrength: starter, ptMobility: mine } });
+    expect(now.lists.ptStrength).toEqual(plan.lists.ptStrength);
+    expect(now.lists.ptMobility).toEqual(mine);
+    expect(now.lists.lower).toEqual(lower);
+  });
+  it("leaves a starter list alone once it was edited", () => {
+    const edited = starter.slice(1);
+    expect(currentPlan({ ...plan, lists: { ...plan.lists, ptStrength: edited } }).lists.ptStrength).toEqual(edited);
   });
 });

@@ -17,6 +17,7 @@ import {
   liftSets,
   nextTarget,
   canPush,
+  currentPlan,
   plannedDay,
   pushedFrom,
   pushWeek,
@@ -54,9 +55,9 @@ const dayStore = {
 };
 
 /** Changes one list of the weekly plan. */
-async function editList(list: PlanList, plan: Plan, fn: (items: PlanItem[]) => PlanItem[]) {
+async function editList(list: PlanList, fn: (items: PlanItem[]) => PlanItem[]) {
   await db.transaction("rw", db.plan, async () => {
-    const current = (await db.plan.get("plan")) ?? plan;
+    const current = currentPlan(await db.plan.get("plan"));
     await db.plan.put({ ...current, lists: { ...current.lists, [list]: fn(current.lists[list]) } });
   });
 }
@@ -138,7 +139,7 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
   }
   async function push(on: boolean) {
     const from = on ? date : pushedFrom(plan, date);
-    if (from) await db.transaction("rw", db.plan, async () => db.plan.put(pushWeek((await db.plan.get("plan")) ?? plan, from, on)));
+    if (from) await db.transaction("rw", db.plan, async () => db.plan.put(pushWeek(currentPlan(await db.plan.get("plan")), from, on)));
   }
   function chooseType(v: TrainingType | "rest") {
     setPad(null);
@@ -416,7 +417,7 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
         onSwap={async (i, name, always) => {
           const old = rows[i].name;
           const next = itemFromName(name, items.current.find((x) => sameName(x.name, old)) ?? { name: old, measure: rows[i].measure, sets: 3, min: 10, max: 15, step: 0 });
-          if (always) await editList(list, plan, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
+          if (always) await editList(list, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
           const keepOld = writtenRows([rows[i]]).length > 0;
           keepList(swapItem(items.current, old, next, keepOld));
           const row = await newRow(next);
@@ -430,7 +431,7 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
             setLibrary(await db.exercises.toArray());
           }
           const change = (x: PlanItem) => (sameName(x.name, row.name) ? withMeasure(x, measure) : x);
-          if (plan.lists[list].some((x) => sameName(x.name, row.name))) await editList(list, plan, (l) => l.map(change));
+          if (plan.lists[list].some((x) => sameName(x.name, row.name))) await editList(list, (l) => l.map(change));
           if (items.current.length) keepList(items.current.map(change));
           const item = withMeasure(items.current.find((x) => sameName(x.name, row.name)) ?? { ...itemFromName(row.name), measure: row.measure }, measure);
           const { sets, rir, pain, note } = convertRow(row, measure);
@@ -438,7 +439,7 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
           commit(rows.map((r, j) => (j === i ? { ...fresh, exerciseId: row.exerciseId ?? fresh.exerciseId, sets, rir, pain, note } : r)));
         }}
         inPlan={(name) => plan.lists[list].some((x) => sameName(x.name, name))}
-        onPlanChange={(i, keep) => togglePlan(list, plan, rows[i], keep)}
+        onPlanChange={(i, keep) => togglePlan(list, rows[i], keep)}
         onAdd={(close) => (
           <AddExercise
             names={library.filter((e) => !e.archived && !rows.some((r) => sameName(r.name, e.name))).map((e) => e.name)}
@@ -457,8 +458,8 @@ function PtPart({ date, today, plan, bands, kind, sessionId, bandsOwner, active,
   );
 }
 
-const togglePlan = (list: PlanList, plan: Plan, row: PlannerRow, keep: boolean) =>
-  editList(list, plan, (l) => {
+const togglePlan = (list: PlanList, row: PlannerRow, keep: boolean) =>
+  editList(list, (l) => {
     const rest = l.filter((x) => !sameName(x.name, row.name));
     if (!keep) return rest;
     return rest.length === l.length ? [...l, withMeasure(itemFromName(row.name), row.measure)] : l;
@@ -555,7 +556,7 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
       onSwap={async (i, name, always) => {
         const old = rows[i].name;
         const next = remembered(itemFromName(name, items.current.find((x) => sameName(x.name, old)) ?? all.find((x) => sameName(x.name, old))));
-        if (always && list) await editList(list, plan, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
+        if (always && list) await editList(list, (l) => l.map((x) => (sameName(x.name, old) ? next : x)));
         const keepOld = writtenRows([rows[i]]).length > 0;
         keepList(swapItem(items.current, old, next, keepOld));
         commit({}, rows.flatMap((r, j) => (j === i ? (keepOld ? [r, rowFor(next)] : [rowFor(next)]) : [r])));
@@ -563,14 +564,14 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
       onMeasure={async (i, measure) => {
         const row = rows[i];
         const change = (x: PlanItem) => (sameName(x.name, row.name) ? withMeasure(x, measure) : x);
-        if (list && plan.lists[list].some((x) => sameName(x.name, row.name))) await editList(list, plan, (l) => l.map(change));
+        if (list && plan.lists[list].some((x) => sameName(x.name, row.name))) await editList(list, (l) => l.map(change));
         if (items.current.length) keepList(items.current.map(change));
         const item = withMeasure([...items.current, ...all].find((x) => sameName(x.name, row.name)) ?? { ...itemFromName(row.name), measure: row.measure }, measure);
         const { sets, rir, pain, note } = convertRow(row, measure);
         commit({}, rows.map((r, j) => (j === i ? { ...rowFor(item), sets, rir, pain, note } : r)));
       }}
       inPlan={(name) => Boolean(list && plan.lists[list].some((x) => sameName(x.name, name)))}
-      onPlanChange={(i, keep) => list && togglePlan(list, plan, rows[i], keep)}
+      onPlanChange={(i, keep) => list && togglePlan(list, rows[i], keep)}
       onAdd={(close) => (
         <AddExercise
           names={names.filter((n) => !rows.some((r) => sameName(r.name, n)))}

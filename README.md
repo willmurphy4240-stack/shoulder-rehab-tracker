@@ -30,6 +30,9 @@ The app opens on today's page: PT, then the day's lift or run, then abs or neck.
 - **Push the rest of the week back a day** moves that day and everything after it.
 - Every set has its own weight and reps, and changes save as you make them.
 
+The PT lists follow the University Orthopedics (Brown) Bankart repair protocol,
+phases V to VII. Your own PT has the final say.
+
 The plan lives in `src/lib/plan.ts`: exercises, rep ranges, the weight rules and
 the 13-week build to the Bearathon (March 20, 2027). Edits made in the app are
 saved on the device and included in backups.

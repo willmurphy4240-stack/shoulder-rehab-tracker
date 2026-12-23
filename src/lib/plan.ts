@@ -70,20 +70,39 @@ export const DEFAULT_PLAN: Plan = {
       lift("Neck curl", 2, 15, 20, 2.5, { cue: "Slow and light. Stop for pain or tingling", swaps: ["Neck flexion, hand resistance"] }),
       lift("Neck extension", 2, 15, 20, 2.5, { cue: "Slow and light. Stop for pain or tingling", swaps: ["Neck extension, hand resistance"] }),
     ],
+    // From the University Orthopedics Bankart protocol, phases V to VII. It gives no sets or reps; those are ours.
     ptStrength: [
-      lift("Band external rotation", 3, 12, 15, 0),
-      lift("Side-lying external rotation", 3, 10, 12, 0),
-      { name: "Prone Y raises", measure: "reps", sets: 3, min: 10, max: 12, step: 0 },
-      lift("Serratus punch", 3, 12, 15, 0),
+      lift("Band external rotation", 3, 12, 15, 0, { cue: "Towel under your arm, elbow at your side" }),
+      lift("Internal rotation with band", 3, 12, 15, 0, { cue: "Towel under your arm, elbow at your side" }),
+      lift("Band scaption", 3, 10, 12, 0, { cue: "Thumbs up, arms slightly forward. Stop at 60°, below shoulder height", swaps: ["Band front raise to 60°", "Band side raise to 60°"] }),
+      lift("Prone scapular retraction", 3, 10, 12, 0, { cue: "Face down, squeeze your shoulder blades. Light weight", swaps: ["Standing band row", "Scapular squeezes"] }),
+      { name: "Push ups", measure: "reps", sets: 3, min: 10, max: 15, step: 0, cue: "Don't bend your elbows past 90°", swaps: ["Table push-ups", "Wall push-ups"] },
     ],
     ptMobility: [
-      { name: "Table slides", measure: "reps", sets: 2, min: 10, max: 10, step: 0, cue: "Hold the end for a breath" },
-      { name: "Cane flexion", measure: "reps", sets: 2, min: 10, max: 10, step: 0, cue: "Hold the end for a breath" },
-      lift("Band internal rotation", 2, 15, 15, 0, { cue: "Light" }),
-      { name: "Prone T raises", measure: "reps", sets: 2, min: 12, max: 12, step: 0, cue: "Light" },
+      { name: "Pole raises 10 sec hold", measure: "reps", sets: 1, min: 10, max: 10, step: 0, cue: "Raise in front of you", swaps: ["Wall climbs", "Pulleys"] },
+      { name: "Pole side extensions 10 sec hold", measure: "reps", sets: 1, min: 10, max: 10, step: 0, cue: "Raise out to the side", swaps: ["Pulleys"] },
+      { name: "Pole external rotation", measure: "reps", sets: 1, min: 10, max: 10, step: 0, cue: "Elbow at your side. Match your other arm, don't force past it", swaps: ["Doorway stretch"] },
+      { name: "Lacrosse ball clockwise", measure: "reps", sets: 2, min: 30, max: 30, step: 0, cue: "Ball on the wall, small circles", swaps: ["Ball on wall alphabet", "Body Blade"] },
+      { name: "Lacrosse ball counter clockwise", measure: "reps", sets: 2, min: 30, max: 30, step: 0, cue: "Ball on the wall, small circles", swaps: ["Ball on wall alphabet", "Body Blade"] },
+      lift("Band extension", 2, 12, 15, 0, { cue: "Straight arm, pull back to 30°. Light band", swaps: ["Standing band row"] }),
     ],
   },
 };
+
+/** The PT lists the app started with, before there was a protocol to follow. */
+const STARTER_PT: Partial<Record<PlanList, string[]>> = {
+  ptStrength: ["Band external rotation", "Side-lying external rotation", "Prone Y raises", "Serratus punch"],
+  ptMobility: ["Table slides", "Cane flexion", "Band internal rotation", "Prone T raises"],
+};
+
+/** The saved plan, with any PT list that was never changed brought up to the current one. */
+export function currentPlan(saved: Plan | undefined): Plan {
+  if (!saved) return DEFAULT_PLAN;
+  const lists = { ...saved.lists };
+  for (const list of ["ptStrength", "ptMobility"] as const)
+    if (lists[list].map((i) => i.name).join("|") === STARTER_PT[list]!.join("|")) lists[list] = DEFAULT_PLAN.lists[list];
+  return { ...saved, lists };
+}
 
 export const LIST_FOR: Partial<Record<TrainingType, PlanList>> = {
   lower: "lower", upper: "upper", back: "back", speed: "neck", medium: "neck",
