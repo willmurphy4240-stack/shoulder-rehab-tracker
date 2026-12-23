@@ -118,7 +118,7 @@ export async function signIn(email: string, password: string): Promise<string | 
 export async function signUp(email: string, password: string): Promise<string | null> {
   const { data, error } = await client!.auth.signUp({ email, password });
   if (error) return navigator.onLine ? error.message : "You're offline.";
-  return data.session ? null : "Check your email and tap the link, then come back here and sign in.";
+  return data.session ? null : "Check your email and tap the link. The page it opens may not load, and that's fine. Then come back here and sign in.";
 }
 
 /** Signs out on this device only. The data stays here and in the cloud. */

@@ -68,7 +68,7 @@ The app is hosted on GitHub Pages (see `.github/workflows/deploy.yml`).
    are public by design. Never add the secret or `service_role` key.
 3. In the app, open **Settings** and create an account.
 
-Until step 2 is done, the feature is hidden. Each save adds a version to
+This is already done for the live app. With no URL or key, the feature is hidden. Each save adds a version to
 `tracker_versions`; the app has no permission to change or delete one. The newest
 50 are kept, plus the last from each earlier day. When two devices differ,
 `src/lib/snapshot.ts` combines them, and a device that suddenly lost its workouts
