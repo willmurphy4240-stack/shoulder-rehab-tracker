@@ -87,7 +87,7 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
       <DataCard today={today} />
 
       <p className="px-1 pb-2 text-center text-xs text-muted-foreground">
-        No accounts, analytics or cloud sync. Phase names are labels only, not medical advice.
+        No analytics. Phase names are labels only, not medical advice.
       </p>
     </div>
   );

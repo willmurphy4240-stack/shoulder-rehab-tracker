@@ -16,7 +16,7 @@ export default defineConfig({
       manifest: {
         name: 'Shoulder Rehab Tracker',
         short_name: 'Rehab',
-        description: 'Personal, local-only tracker for shoulder labral repair rehab.',
+        description: 'Personal tracker for shoulder labral repair rehab.',
         theme_color: '#f8f7f3',
         background_color: '#f8f7f3',
         display: 'standalone',
