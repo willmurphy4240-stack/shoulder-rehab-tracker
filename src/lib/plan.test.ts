@@ -51,6 +51,21 @@ describe("long runs", () => {
   });
 });
 
+describe("tempo runs", () => {
+  const run = (date: string, extra: Partial<TrainingLog> = {}): TrainingLog => ({ id: 1, date, type: "tempo", done: true, ...extra });
+  const title = (date: string, logs: TrainingLog[]) => runTarget(plan, "tempo", date, logs, TODAY)?.title;
+  it("steps up with each one done, not with the calendar", () => {
+    expect(title("2026-12-23", [])).toMatch(/^2 × 10 min/);
+    expect(title("2027-01-06", [])).toMatch(/^2 × 10 min/);
+    expect(title("2027-01-06", [run("2026-12-23")])).toMatch(/^2 × 12 min/);
+    expect(title("2026-12-23", [run("2026-12-23")])).toMatch(/^2 × 10 min/);
+    expect(title("2027-02-10", Array.from({ length: 9 }, () => run("2027-01-06")))).toMatch(/^30 min/);
+  });
+  it("is shorter in a light week", () => {
+    expect(title("2027-01-20", [run("2026-12-23")])).toMatch(/^2 × 8 min/);
+  });
+});
+
 describe("nextTarget", () => {
   it("starts dumbbell bench at 20 lb for 4 sets", () => {
     expect(nextTarget(bench, undefined, false).sets).toEqual(Array(4).fill(lb(20, 8)));

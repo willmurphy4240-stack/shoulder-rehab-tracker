@@ -1,6 +1,6 @@
 import { addDays, daysBetween, type ISODate } from "./dates";
 import { amountOf, amountPatch, isDistance, measureOf } from "./stats";
-import { trainingWeek, type TrainingExercise, type TrainingLog, type TrainingType } from "./training";
+import { didRun, trainingWeek, type TrainingExercise, type TrainingLog, type TrainingType } from "./training";
 import type { Load, Measure, SetRecord } from "./types";
 
 /** One exercise in the weekly plan. */
@@ -130,6 +130,8 @@ const SPEED: string[] = [
   "3 × 1 mile at race pace, 2 min easy between",
   "4 × 400 m at race pace. Stay fresh",
 ];
+/** Each tempo run is a little more than the last one done, whatever week it falls in. */
+const TEMPO = ["2 × 10 min tempo, 2 min easy between", "2 × 12 min tempo, 2 min easy between", "20 min tempo without stopping", "3 × 10 min tempo, 2 min easy between", "25 min tempo without stopping", "30 min tempo without stopping"];
 const EASY_MILES = [3, 3, 3.5, 4, 3, 4, 4, 4.5, 3, 5, 4, 3, 2];
 
 const quarter = (n: number) => Math.floor(n * 4 + 1e-9) / 4;
@@ -169,6 +171,13 @@ export interface RunTarget {
 }
 
 export function runTarget(plan: Plan, type: TrainingType, date: ISODate, logs: readonly TrainingLog[], today: ISODate): RunTarget | null {
+  if (type === "tempo") {
+    const done = logs.filter((l) => l.type === "tempo" && l.date < date && didRun(l)).length;
+    return {
+      title: isLightWeek(plan, date) ? "2 × 8 min tempo, 2 min easy between" : TEMPO[Math.min(done, TEMPO.length - 1)],
+      detail: "About 8:45 to 9:00/mi. You can say a short sentence, not hold a conversation. Jog 10 min before and after.",
+    };
+  }
   const w = blockWeek(plan, date);
   if (w === null) return null;
   if (type === "speed") return { title: SPEED[w - 1], detail: "Jog 1 mile before and after." };

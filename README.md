@@ -26,6 +26,7 @@ The app opens on today's page: PT, then the day's lift or run, then abs or neck.
   to accept it. Tick an exercise to record it as planned.
 - Tap an exercise to swap it, just today or from now on. **Change** switches the
   day's PT or workout.
+- **Add a tempo run** puts one under a lifting day. Each is a step up from the last.
 - Every set has its own weight and reps, and changes save as you make them.
 
 The plan lives in `src/lib/plan.ts`: exercises, rep ranges, the weight rules and

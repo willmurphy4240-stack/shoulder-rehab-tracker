@@ -107,7 +107,12 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
   const type = typeChoice === "rest" ? null : (typeChoice ?? loggedType ?? planned.type);
   const pt = ptChoice === "off" ? null : (ptChoice ?? planned.pt ?? (ptSessions.length ? "strength" : null));
   const primary = onDate.find((l) => l.type === type);
-  const extras = onDate.filter((l) => l !== primary);
+  // A tempo run can sit under the day's lifting instead of replacing it.
+  const [tempoAdded, setTempoAdded] = useState(() => dayStore.get<boolean>(`${date}:addTempo`) === true);
+  const canAddTempo = type !== null && getTrainingType(type).kind === "strength";
+  const tempoLog = canAddTempo ? onDate.find((l) => l.type === "tempo") : undefined;
+  const showTempo = canAddTempo && (tempoAdded || tempoLog !== undefined);
+  const extras = onDate.filter((l) => l !== primary && l !== tempoLog);
 
   const week = blockWeek(plan, date);
   const toRace = daysBetween(date, plan.race.date);
@@ -122,6 +127,11 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
     setPad(null);
     setPtChoice(v);
     dayStore.set(`${date}:pt`, v);
+  }
+  function addTempo(on: boolean) {
+    setPad(null);
+    setTempoAdded(on);
+    dayStore.set(`${date}:addTempo`, on);
   }
   function chooseType(v: TrainingType | "rest") {
     setPad(null);
@@ -179,6 +189,23 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
           <WorkoutPart key={type} {...common} type={type} logId={primary?.id} {...sheet("workout")} />
         ) : (
           <p className="py-4 text-sm text-muted-foreground">Nothing planned. An easy walk is plenty.</p>
+        )}
+        {showTempo && (
+          <>
+            <SectionHead title="Tempo run">
+              {!tempoLog && (
+                <button type="button" className="min-h-9 text-sm text-muted-foreground underline underline-offset-4" onClick={() => addTempo(false)}>
+                  Remove
+                </button>
+              )}
+            </SectionHead>
+            <WorkoutPart {...common} type="tempo" logId={tempoLog?.id} {...sheet("tempo")} />
+          </>
+        )}
+        {canAddTempo && !showTempo && (
+          <button type="button" className="mt-4 min-h-11 text-[15px] font-medium underline underline-offset-4" onClick={() => addTempo(true)}>
+            Add a tempo run
+          </button>
         )}
         {extras.map((l) => (
           <div key={l.id}>
@@ -673,7 +700,7 @@ function AddExercise({ names, onPick }: { names: string[]; onPick: (name: string
 }
 
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const SHORT: Record<TrainingType | "rest", string> = { lower: "Legs", speed: "Speed", upper: "Upper", medium: "Easy", back: "Back", long: "Long", other: "Other", rest: "Rest" };
+const SHORT: Record<TrainingType | "rest", string> = { lower: "Legs", speed: "Speed", upper: "Upper", medium: "Easy", back: "Back", long: "Long", tempo: "Tempo", other: "Other", rest: "Rest" };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function DateHeader({ date, today, marked, onGo }: { date: string; today: string; marked: Set<string>; onGo: (d: string) => void }) {

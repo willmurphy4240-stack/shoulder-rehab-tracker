@@ -9,6 +9,8 @@ export const TRAINING_TYPES = [
   { id: "medium", label: "Easy run", kind: "run" },
   { id: "back", label: "Back", kind: "strength" },
   { id: "long", label: "Long run", kind: "run" },
+  // Added to a day by choice, so it stays after the six planned days.
+  { id: "tempo", label: "Tempo run", kind: "run" },
   { id: "other", label: "Other workout", kind: "other" },
 ] as const;
 
@@ -55,7 +57,8 @@ export interface TrainingTemplate extends TrainingDetails {
 }
 
 export function getTrainingType(type: TrainingType) {
-  return TRAINING_TYPES.find((item) => item.id === type)!;
+  // Another device may be on a newer version with a type this one doesn't know.
+  return TRAINING_TYPES.find((item) => item.id === type) ?? TRAINING_TYPES.find((item) => item.id === "other")!;
 }
 
 export function formatRunTime(seconds: number): string {
