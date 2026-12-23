@@ -1,7 +1,9 @@
+import { Link } from "react-router";
 import { useState } from "react";
 import { Button, Card, Field, Segmented } from "@/components/app/ui";
 import { db, initializeApp } from "@/lib/db";
 import { isValidISODate, todayInAppZone } from "@/lib/dates";
+import { useCloud } from "@/lib/cloud";
 import { seedDemoData } from "@/lib/demo";
 import { REPAIR_LABELS, type RepairType, type Settings, type Side } from "@/lib/types";
 
@@ -61,6 +63,7 @@ export function SetupFields({ value, onChange }: { value: SetupValues; onChange:
 export function Setup() {
   const [value, setValue] = useState<SetupValues>({ surgeryDate: "", side: "right", repairType: "other" });
   const [demo, setDemo] = useState(true);
+  const { status } = useCloud();
   const [saving, setSaving] = useState(false);
   const valid = isValidISODate(value.surgeryDate);
 
@@ -76,7 +79,17 @@ export function Setup() {
       <div className="mb-6">
         <h1 className="font-display text-[40px] leading-[1.1]">Shoulder Rehab Tracker</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Everything stays on this device. No account, no analytics, no cloud.
+          {status === "off" ? (
+            "Everything stays on this device. No account, no analytics, no cloud."
+          ) : (
+            <>
+              Used this before?{" "}
+              <Link to="/settings" className="text-foreground underline underline-offset-4">
+                Sign in to get your data back
+              </Link>
+              .
+            </>
+          )}
         </p>
       </div>
       <Card title="Your surgery">

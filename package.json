@@ -16,6 +16,7 @@
     "@fontsource-variable/montserrat": "^5.3.1",
     "@fontsource/bodoni-moda": "^5.3.1",
     "@fontsource/sacramento": "^5.3.1",
+    "@supabase/supabase-js": "^2.121.0",
     "@tailwindcss/vite": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",

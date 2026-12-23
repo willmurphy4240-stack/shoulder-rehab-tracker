@@ -7,6 +7,8 @@ import { useToday } from "@/hooks";
 import { buildCsv, exportBackup, restoreBackup, saveFile, validateBackup } from "@/lib/backup";
 import { db } from "@/lib/db";
 import { formatDate, isValidISODate } from "@/lib/dates";
+import { CloudCard } from "@/components/app/CloudCard";
+import { useCloud } from "@/lib/cloud";
 import { clearDemoData, hasDemoData } from "@/lib/demo";
 import { DEFAULT_BANDS } from "@/lib/defaults";
 import { DEFAULT_PHASES, sortPhases, type Phase } from "@/lib/phases";
@@ -28,7 +30,7 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
 
   return (
     <div className="space-y-3">
-      <PageHeader title="Settings" subtitle="Everything is stored only on this device." />
+      <PageHeader title="Settings" subtitle={useCloudCopy()} />
 
       <Link to="/exercises" className="flex min-h-14 items-center justify-between border-t-[1.5px] border-foreground font-semibold">
         PT exercise list <span className="text-sm font-normal text-muted-foreground underline underline-offset-4">Edit</span>
@@ -81,6 +83,7 @@ export function SettingsScreen({ settings }: { settings: Settings }) {
 
       <PhaseEditor today={today} />
       <BandEditor bands={settings.bands} onChange={(bands) => update({ bands })} />
+      <CloudCard />
       <DataCard today={today} />
 
       <p className="px-1 pb-2 text-center text-xs text-muted-foreground">
@@ -204,13 +207,20 @@ export function BackupScreen() {
   const today = useToday();
   return (
     <>
-      <PageHeader title="Settings" subtitle="Everything is stored only on this device." />
+      <PageHeader title="Settings" subtitle={useCloudCopy()} />
       <Link to="/shoulder" className="flex min-h-14 items-center border-t-[1.5px] border-foreground font-semibold underline underline-offset-4">
         Set up shoulder tracking
       </Link>
+      <CloudCard />
       <DataCard today={today} showRehab={false} />
     </>
   );
+}
+
+/** Where the data lives right now */
+function useCloudCopy() {
+  const { email } = useCloud();
+  return email ? "Saved on this device and backed up to your account." : "Everything is stored only on this device.";
 }
 
 function DataCard({ today, showRehab = true }: { today: string; showRehab?: boolean }) {

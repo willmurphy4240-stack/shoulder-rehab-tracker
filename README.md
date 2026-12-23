@@ -5,8 +5,8 @@ days post-op, a typical-phase estimate (confirmed by your PT), exercise logs,
 pain, range of motion, strength side-to-side, milestones, and a printable
 two-week summary for PT.
 
-Everything is stored on the device in IndexedDB. There are no accounts,
-analytics or cloud sync. Phase names are labels only, not medical advice.
+Everything is stored on the device in IndexedDB, so it works offline. An optional
+Supabase project backs it up and keeps devices in step (see below). No analytics. Phase names are labels only, not medical advice.
 
 ## The daily page
 
@@ -61,7 +61,23 @@ The app is hosted on GitHub Pages (see `.github/workflows/deploy.yml`).
    keeps an installed app's data; data in a plain Safari tab can be cleared
    after a few weeks of not visiting.
 
+## Cloud backup (Supabase)
+
+1. Create a Supabase project and run the SQL in `supabase/migrations`.
+2. Put the project URL and **publishable** key in `src/lib/cloud-config.ts`. Both
+   are public by design. Never add the secret or `service_role` key.
+3. In the app, open **Settings** and create an account.
+
+Until step 2 is done, the feature is hidden. Each save adds a version to
+`tracker_versions`; the app has no permission to change or delete one. The newest
+50 are kept, plus the last from each earlier day. When two devices differ,
+`src/lib/snapshot.ts` combines them, and a device that suddenly lost its workouts
+gets them back instead of deleting them from the cloud.
+
 ## Phone → laptop
+
+With cloud backup on, sign in on both devices. Without it:
+
 
 Data lives on each device separately. To see your phone's logs on the laptop:
 

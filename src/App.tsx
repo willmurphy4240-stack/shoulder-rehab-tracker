@@ -1,7 +1,9 @@
 import { Settings as SettingsIcon } from "lucide-react";
 import { useEffect } from "react";
 import { HashRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation } from "react-router";
+import { BackupNotice } from "@/components/app/CloudCard";
 import { useSettings } from "@/hooks";
+import { useCloud } from "@/lib/cloud";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Checkin } from "@/screens/Checkin";
@@ -22,6 +24,7 @@ const TABS = [
 
 function Layout() {
   const { pathname } = useLocation();
+  const { arrivals } = useCloud();
   useEffect(() => {
     // Block body on purpose: newer browsers return a Promise from scrollTo.
     window.scrollTo(0, 0);
@@ -30,7 +33,9 @@ function Layout() {
   return (
     <div className="min-h-dvh pt-[env(safe-area-inset-top)]">
       <main className="mx-auto max-w-[900px] px-4 pt-4 pb-[calc(88px+env(safe-area-inset-bottom))]">
-        <Outlet />
+        <BackupNotice />
+        {/* Pages reload when another device's changes arrive, so they never save over them. */}
+        <Outlet key={arrivals} />
       </main>
 
       <nav aria-label="Main" className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-foreground bg-background pb-[env(safe-area-inset-bottom)]">
