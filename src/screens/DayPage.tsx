@@ -54,6 +54,9 @@ const dayStore = {
   },
 };
 
+/** The workout on a day, counting a change made on this device. */
+const workoutOn = (plan: Plan, date: string): TrainingType | "rest" => dayStore.get<TrainingType | "rest">(`${date}:type`) ?? plannedDay(plan, date).type ?? "rest";
+
 /** Changes one list of the weekly plan. */
 async function editList(list: PlanList, fn: (items: PlanItem[]) => PlanItem[]) {
   await db.transaction("rw", db.plan, async () => {
@@ -90,12 +93,12 @@ export function DayPage({ settings }: { settings: Settings | null }) {
   return (
     <div>
       <DateHeader plan={plan} date={date} today={today} marked={marked} onGo={go} />
-      <Day key={date} date={date} today={today} settings={settings} plan={plan} sessions={sessions} logs={logs} />
+      <Day key={date} date={date} today={today} settings={settings} plan={plan} sessions={sessions} logs={logs} onGo={go} />
     </div>
   );
 }
 
-function Day({ date, today, settings, plan, sessions, logs }: { date: string; today: string; settings: Settings | null; plan: Plan; sessions: Session[]; logs: TrainingLog[] }) {
+function Day({ date, today, settings, plan, sessions, logs, onGo }: { date: string; today: string; settings: Settings | null; plan: Plan; sessions: Session[]; logs: TrainingLog[]; onGo: (d: string) => void }) {
   const planned = plannedDay(plan, date);
   const future = date > today;
   const phase = usePhaseStatus(today);
@@ -141,6 +144,13 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
     const from = on ? date : pushedFrom(plan, date);
     if (from) await db.transaction("rw", db.plan, async () => db.plan.put(pushWeek(currentPlan(await db.plan.get("plan")), from, on)));
   }
+  /** Trades this coming workout with today's; one already recorded today isn't planned again. */
+  function doToday() {
+    const now = workoutOn(plan, today);
+    dayStore.set(`${date}:type`, logs.some((l) => l.date === today && l.type === now) ? "rest" : now);
+    dayStore.set(`${today}:type`, type);
+    onGo(today);
+  }
   function chooseType(v: TrainingType | "rest") {
     setPad(null);
     setTypeChoice(v);
@@ -180,7 +190,16 @@ function Day({ date, today, settings, plan, sessions, logs }: { date: string; to
         {settings && !future && <PainToday date={date} />}
       </div>
 
-      {future && <p className="mt-4 text-sm text-muted-foreground">Coming up. You can swap exercises now, and record on the day.</p>}
+      {future && (
+        <div className="mt-4 text-sm text-muted-foreground">
+          <p>Coming up. You can swap exercises now, and record on the day.</p>
+          {type && type !== workoutOn(plan, today) && (
+            <Button variant="primary" className="mt-3" onClick={doToday}>
+              Do this workout today
+            </Button>
+          )}
+        </div>
+      )}
 
       <div>
         {settings ? (
@@ -519,8 +538,11 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
     const keep = exercises.length > 0 || next.distanceMi || next.durationSeconds || next.note?.trim() || next.hyrox || next.intervals || next.done;
     save(async () => {
       const id = doc.current.id;
-      if (keep) doc.current = { ...doc.current, id: (await db.trainingLogs.put({ ...next, id })) as number };
-      else {
+      if (keep) {
+        // Read the record again after saving: more may have been typed meanwhile.
+        const saved = (await db.trainingLogs.put({ ...next, id })) as number;
+        doc.current = { ...doc.current, id: saved };
+      } else {
         if (id !== undefined) await db.trainingLogs.delete(id);
         doc.current = { ...doc.current, id: undefined };
       }
@@ -765,7 +787,7 @@ function DateHeader({ plan, date, today, marked, onGo }: { plan: Plan; date: str
                 <span className={cn("flex h-6 w-6 items-center justify-center rounded-full text-[13px] font-medium tabular-nums", current && "bg-primary text-primary-foreground", !current && dd === today && "ring-1 ring-foreground")}>
                   {parseISODate(dd).d}
                 </span>
-                <span className="text-[9px] sm:text-[11px]">{SHORT[plannedDay(plan, dd).type ?? "rest"]}</span>
+                <span className="text-[9px] sm:text-[11px]">{SHORT[workoutOn(plan, dd)]}</span>
                 <span className={cn("h-1 w-1 rounded-full", marked.has(dd) && "bg-foreground")} />
               </button>
             );
