@@ -69,6 +69,12 @@ function amountLabel(s: SetRecord, measure: Measure = "reps"): string {
 }
 
 /** "3 × 12, 10 lb" when every set matches, else "10 lb × 12, 12.5 lb × 10". */
+/** One set, e.g. "250 lb × 8". */
+export function setLabel(s: SetRecord, measure?: Measure): string {
+  const amount = amountLabel(s, measure);
+  return s.load && s.load.kind !== "none" ? `${loadLabel(s.load)} × ${amount}` : amount;
+}
+
 export function setsLabel(e: Pick<Entry, "sets" | "reps" | "seconds" | "load" | "setList">, measure?: Measure): string {
   const parts = entrySets(e).map((s) => ({
     amount: amountLabel(s, measure),

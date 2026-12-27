@@ -17,8 +17,10 @@ import {
   type Cell,
   type PlannerRow,
 } from "@/lib/planner";
-import { amountOf, amountPatch, isDistance, loadLabel, UNIT_SHORT } from "@/lib/stats";
-import type { Band, Load, Measure } from "@/lib/types";
+import { formatDate } from "@/lib/dates";
+import { bestSet, compareBest } from "@/lib/plan";
+import { amountOf, amountPatch, isDistance, loadLabel, setLabel, UNIT_SHORT } from "@/lib/stats";
+import type { Band, Load, Measure, SetRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /** The set table for one part of the day, with its number pad and exercise details. */
@@ -308,6 +310,30 @@ function LoadText({ load, bands }: { load: Load; bands: Band[] }) {
   );
 }
 
+/** The set to beat, and whether today's already did. */
+function ToBeat({ row }: { row: PlannerRow }) {
+  const best = row.last && bestSet(row.last.sets, row.measure);
+  if (!row.last || !best) return null;
+  const change = compareBest(row.sets, row.last.sets, row.measure);
+  const day = formatDate(row.last.date);
+  return (
+    <span className="mt-0.5 block text-[13px] font-normal leading-snug">
+      {change === "up" ? <strong className="font-semibold">Up from {day}: </strong> : change === "same" ? <strong className="font-semibold">Matched {day}: </strong> : `Best on ${day}: `}
+      {change === "up" && `${setLabel(bestSet(row.sets, row.measure)!, row.measure)}, was `}
+      {setLabel(best, row.measure)}
+      <span className="text-muted-foreground"> (all sets in small print)</span>
+    </span>
+  );
+}
+
+/** Last time's set in the space of a column, e.g. "250×8". */
+function shortSet(s: SetRecord, measure: Measure): string | null {
+  const amount = amountOf(s, measure);
+  const weight = s.load?.kind === "lb" ? s.load.value : undefined;
+  if (amount === undefined) return weight === undefined ? null : `${weight} lb`;
+  return `${weight ? `${weight}×` : ""}${amount}${measure === "seconds" ? "s" : ""}`;
+}
+
 function ExerciseRow({
   sheet,
   index,
@@ -356,6 +382,7 @@ function ExerciseRow({
           <span className="min-w-0 text-[15px] font-semibold leading-tight">
             {name}
             {row.hint && <span className="mt-0.5 block text-[13px] font-normal leading-snug text-muted-foreground">{row.hint}</span>}
+            <ToBeat row={row} />
           </span>
           <span className="shrink-0 text-[13px] text-muted-foreground underline decoration-border underline-offset-4">{row.pain === undefined ? "Swap / edit" : `Pain ${row.pain}`}</span>
         </button>
@@ -364,6 +391,7 @@ function ExerciseRow({
       <div className="grid grid-cols-5 border-t border-border md:border-t-0">
         {Array.from({ length: columnCount(row) }, (_, set) => {
           const s = row.sets[set];
+          const was = row.last?.sets[set] ? shortSet(row.last.sets[set], measure) : null;
           const planned = set < row.target.length || recordedSets(row).length > 0 ? suggestion(row, set) : {};
           // Only pencil in the sets that are planned; the rest stay blank paper.
           const grey = set < row.target.length ? planned : {};
@@ -414,6 +442,15 @@ function ExerciseRow({
                 {box("load")}
                 {box("amount")}
               </div>
+              {row.last && (
+                <p className="min-h-5 border-t border-border/70 py-0.5 text-center text-[11px] leading-4 text-muted-foreground tabular-nums">
+                  {was && (
+                    <>
+                      <span className="sr-only">Last time </span>{was}
+                    </>
+                  )}
+                </p>
+              )}
             </div>
           );
         })}

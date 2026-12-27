@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
-import { blockWeek, canPush, currentPlan, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
+import { bestSet, blockWeek, canPush, compareBest, currentPlan, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftChanges, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
 import type { TrainingLog } from "./training";
 import type { SetRecord } from "./types";
 
@@ -30,7 +30,13 @@ describe("the week", () => {
     expect(blockWeek(plan, "2026-12-21")).toBe(1);
     expect(blockWeek(plan, "2027-03-20")).toBe(13);
     expect(blockWeek(plan, "2027-03-22")).toBeNull();
-    expect(isLightWeek(plan, "2027-01-18")).toBe(true);
+  });
+  it("cuts back every 4th week, and in race week", () => {
+    const light = Array.from({ length: 20 }, (_, i) => i + 1).filter((w) => isLightWeek(plan, addDays("2026-12-21", (w - 1) * 7)));
+    expect(light).toEqual([4, 8, 12, 13, 16, 20]);
+    const miles = (monday: string) => (["medium", "long"] as const).reduce((n, t) => n + (runTarget(plan, t, monday, [], TODAY)?.miles ?? 0), 0);
+    expect(miles("2027-01-11")).toBeLessThan(miles("2027-01-04") * 0.8);
+    expect(miles("2027-02-08")).toBeLessThan(miles("2027-02-01") * 0.8);
   });
 });
 
@@ -46,7 +52,7 @@ describe("long runs", () => {
     }
   });
   it("builds from 5 miles", () => {
-    expect(all([])).toEqual([5.5, 6, 6.5, 7, 5.25, 7.5, 8.25, 9, 6.75, 9.75, 10.5, 6.25, 13.1]);
+    expect(all([])).toEqual([5.5, 6, 6.5, 4.75, 7, 7.5, 8.25, 6, 9, 9.75, 10.5, 6.25, 13.1]);
   });
   it("adjusts to what was really run", () => {
     const logs: TrainingLog[] = [{ date: "2026-12-19", type: "long", distanceMi: 8 }];
@@ -71,10 +77,10 @@ describe("tempo runs", () => {
     expect(title("2027-01-06", [])).toMatch(/^2 × 10 min/);
     expect(title("2027-01-06", [run("2026-12-23")])).toMatch(/^2 × 12 min/);
     expect(title("2026-12-23", [run("2026-12-23")])).toMatch(/^2 × 10 min/);
-    expect(title("2027-02-10", Array.from({ length: 9 }, () => run("2027-01-06")))).toMatch(/^30 min/);
+    expect(title("2027-02-17", Array.from({ length: 9 }, () => run("2027-01-06")))).toMatch(/^30 min/);
   });
   it("is shorter in a light week", () => {
-    expect(title("2027-01-20", [run("2026-12-23")])).toMatch(/^2 × 8 min/);
+    expect(title("2027-01-13", [run("2026-12-23")])).toMatch(/^2 × 8 min/);
   });
 });
 
@@ -106,10 +112,10 @@ describe("nextTarget", () => {
 describe("lastLift", () => {
   it("reads older logs and skips light weeks", () => {
     const logs: TrainingLog[] = [
-      { id: 1, date: "2027-01-13", type: "upper", exercises: [{ name: "dumbbell bench ", sets: 4, reps: 10, weightLb: 25 }] },
-      { id: 2, date: "2027-01-20", type: "upper", exercises: [{ name: "Dumbbell bench", setList: [lb(25, 8)] }] },
+      { id: 1, date: "2027-01-06", type: "upper", exercises: [{ name: "dumbbell bench ", sets: 4, reps: 10, weightLb: 25 }] },
+      { id: 2, date: "2027-01-13", type: "upper", exercises: [{ name: "Dumbbell bench", setList: [lb(25, 8)] }] },
     ];
-    expect(lastLift(plan, "Dumbbell bench", logs, "2027-01-27")?.reps).toBe(10);
+    expect(lastLift(plan, "Dumbbell bench", logs, "2027-01-20")?.reps).toBe(10);
   });
 });
 
@@ -154,5 +160,22 @@ describe("moving to the PT protocol", () => {
   it("leaves a starter list alone once it was edited", () => {
     const edited = starter.slice(1);
     expect(currentPlan({ ...plan, lists: { ...plan.lists, ptStrength: edited } }).lists.ptStrength).toEqual(edited);
+  });
+});
+
+describe("seeing improvement", () => {
+  const day = (id: number, date: string, sets: SetRecord[]): TrainingLog => ({ id, date, type: "lower", exercises: [{ name: "Belt squat", measure: "load", setList: sets }] });
+  it("goes by the best set, whatever the warm-ups were", () => {
+    expect(bestSet([lb(90, 12), lb(250, 8), lb(135, 12)], "load")).toEqual(lb(250, 8));
+    expect(compareBest([lb(250, 9)], [lb(90, 12), lb(250, 8)], "load")).toBe("up");
+    expect(compareBest([lb(225, 8)], [lb(250, 8)], "load")).toBe("down");
+    expect(compareBest([{ reps: 12 }], [{ reps: 12 }], "reps")).toBe("same");
+    expect(compareBest([{ load: { kind: "lb", value: 200 } }], [lb(100, 8)], "load")).toBeNull();
+    expect(compareBest([lb(20, 8)], [{ reps: 15 }], "load")).toBeNull();
+  });
+  it("doesn't call a recovery week a step back", () => {
+    const logs = [day(1, "2026-12-28", [lb(245, 8)]), day(2, "2027-01-04", [lb(250, 8)]), day(3, "2027-01-11", [lb(250, 5)])];
+    expect(liftChanges(plan, logs)).toMatchObject([{ name: "Belt squat", date: "2027-01-04", change: "up", before: { date: "2026-12-28" } }]);
+    expect(liftChanges(plan, logs.slice(0, 1))).toMatchObject([{ change: null, before: undefined }]);
   });
 });

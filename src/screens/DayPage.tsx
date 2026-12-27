@@ -164,7 +164,7 @@ function Day({ date, today, settings, plan, sessions, logs, onGo }: { date: stri
           {toRace >= 0 && (
             <p className="text-[15px] font-medium">
               {plan.race.name} {toRace === 0 ? "is today" : `in ${toRace} day${toRace === 1 ? "" : "s"}`}
-              {week !== null && <span className="font-normal text-muted-foreground">, week {week} of {BLOCK_WEEKS}{isLightWeek(plan, date) && ", light week"}</span>}
+              {week !== null && <span className="font-normal text-muted-foreground">, week {week} of {BLOCK_WEEKS}{isLightWeek(plan, date) && ", recovery week"}</span>}
             </p>
           )}
           {wd && (
@@ -513,11 +513,16 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
       measure: item.measure,
       sets: [],
       target: goal.sets,
-      hint: [`${goal.sets.length} × ${range(item)}`, sets.length > 0 && `Last ${setsLabel({ sets: 0, load: { kind: "none" }, setList: sets }, item.measure)}`, goal.why ?? cueFor(item)].filter(Boolean).join(". "),
+      last: last && { date: last.date, sets },
+      hint: [`${goal.sets.length} × ${range(item)}`, goal.why ?? cueFor(item)].filter(Boolean).join(". "),
     };
   }
+  const lastTime = (name: string) => {
+    const last = lastLift(plan, name, logs, date, log.id);
+    return last && { date: last.date, sets: liftSets(last) };
+  };
   const recorded = (e: TrainingExercise, r?: PlannerRow): PlannerRow => ({
-    target: [], ...r, measure: measureOf(liftSets(e), e.measure ?? (e.weightLb !== undefined ? "load" : "reps")), name: e.name, sets: liftSets(e), rir: e.rir, pain: e.pain, note: e.note,
+    target: [], last: lastTime(e.name), ...r, measure: measureOf(liftSets(e), e.measure ?? (e.weightLb !== undefined ? "load" : "reps")), name: e.name, sets: liftSets(e), rir: e.rir, pain: e.pain, note: e.note,
   });
 
   const [rows, setRows] = useState<PlannerRow[]>(() =>

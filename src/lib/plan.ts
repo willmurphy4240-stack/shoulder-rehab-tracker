@@ -146,30 +146,35 @@ export function plannedDay(plan: Plan, date: ISODate): { type: TrainingType | nu
 // ---- The race block: 13 weeks, counted back from race week ----
 
 export const BLOCK_WEEKS = 13;
-const LIGHT_WEEKS = [5, 9, 12, 13];
 const COURSE_WEEK = 11;
+
+const weekNumber = (plan: Plan, date: ISODate) => BLOCK_WEEKS - daysBetween(trainingWeek(date)[0].date, trainingWeek(plan.race.date)[0].date) / 7;
 
 /** 1 to 13 inside the block, null outside it. */
 export function blockWeek(plan: Plan, date: ISODate): number | null {
-  const n = BLOCK_WEEKS - daysBetween(trainingWeek(date)[0].date, trainingWeek(plan.race.date)[0].date) / 7;
+  const n = weekNumber(plan, date);
   return n >= 1 && n <= BLOCK_WEEKS ? n : null;
 }
 
+/** Three weeks of building, then one of recovery. Race week is light too. */
+const isLight = (week: number) => week % 4 === 0 || week === BLOCK_WEEKS;
+
+/** Recovery weeks carry on after the race. */
 export function isLightWeek(plan: Plan, date: ISODate): boolean {
-  const w = blockWeek(plan, date);
-  return w !== null && LIGHT_WEEKS.includes(w);
+  const w = weekNumber(plan, date);
+  return w >= 1 && isLight(w);
 }
 
 const SPEED: string[] = [
   "5 × 400 m at 8:20/mi, 90 sec easy between",
   "6 × 400 m at 8:20/mi, 90 sec easy between",
   "6 × 1 min uphill hard, walk or jog down",
-  "5 × 800 m at 8:25/mi, 2 min easy between",
   "4 × 400 m at 8:20/mi, 2 min easy between",
+  "5 × 800 m at 8:25/mi, 2 min easy between",
   "3 × 1 mile at 8:45/mi, 2 min easy between",
   "8 × 1 min uphill hard, walk or jog down",
-  "2 × 2 miles at 9:00/mi, 3 min easy between",
   "5 × 400 m at 8:20/mi, 2 min easy between",
+  "2 × 2 miles at 9:00/mi, 3 min easy between",
   "4 × 1 mile at 8:45/mi, 2 min easy between",
   "4 miles straight at race pace, 9:05 to 9:10/mi",
   "3 × 1 mile at race pace, 2 min easy between",
@@ -177,7 +182,7 @@ const SPEED: string[] = [
 ];
 /** Each tempo run is a little more than the last one done, whatever week it falls in. */
 const TEMPO = ["2 × 10 min tempo, 2 min easy between", "2 × 12 min tempo, 2 min easy between", "20 min tempo without stopping", "3 × 10 min tempo, 2 min easy between", "25 min tempo without stopping", "30 min tempo without stopping"];
-const EASY_MILES = [3, 3, 3.5, 4, 3, 4, 4, 4.5, 3, 5, 4, 3, 2];
+const EASY_MILES = [3, 3, 3.5, 2.5, 4, 4, 4.5, 3, 4.5, 5, 4, 3, 2];
 
 const quarter = (n: number) => Math.floor(n * 4 + 1e-9) / 4;
 
@@ -202,7 +207,7 @@ export function longRunMiles(plan: Plan, week: number, logs: readonly TrainingLo
     const longest = recent.length ? Math.max(...recent) : plan.longestRunMi;
     if (w === BLOCK_WEEKS) planned = plan.race.miles;
     else if (w === 12) planned = quarter(Math.min(longest * 0.6, 8));
-    else if (w === 5 || w === 9) planned = quarter(longest * 0.75);
+    else if (isLight(w)) planned = quarter(longest * 0.75);
     else planned = Math.min(recent.length ? Math.max(quarter(longest * 1.1), quarter(longest)) : quarter(longest), plan.race.miles);
     runs.push({ date: sat, mi: planned });
   }
@@ -233,7 +238,7 @@ export function runTarget(plan: Plan, type: TrainingType, date: ISODate, logs: r
     return { title: `${plan.race.name}, ${plan.race.miles} miles, 7:00 AM`, detail: "Goal 9:09/mi average. Go by effort up the hills and take the time back on the flats.", miles };
   if (w === COURSE_WEEK)
     return { title: `${plan.race.name} route in Waco`, detail: `Run ${miles} miles of it easy${miles < plan.race.miles ? ", then walk the rest" : ""}. Learn the Cameron Park hills.`, miles };
-  const detail = w === 10 ? "Easy, then the last 2 miles at 9:09." : w >= 6 && w !== 12 ? "Easy pace on the hilliest route you can find." : "Easy pace. Walk breaks are fine.";
+  const detail = w === 10 ? "Easy, then the last 2 miles at 9:09." : w >= 6 && !isLight(w) ? "Easy pace on the hilliest route you can find." : "Easy pace. Walk breaks are fine.";
   return { title: `${miles} miles easy`, detail, miles };
 }
 
@@ -265,7 +270,7 @@ export function nextTarget(item: PlanItem, last: { sets: SetRecord[]; pain?: num
   const make = (by: number, amount: (s: SetRecord) => number) => from.map((s) => ({ ...(s.load ? { load: shift(s.load, by) } : {}), ...amountPatch(item.measure, amount(s)) }));
 
   if (last.pain !== undefined && last.pain >= 4) return { sets: make(-item.step, () => item.min), why: `Pain was ${last.pain} last time, so go lighter` };
-  if (light) return { sets: make(0, () => item.min), why: "Light week: one less set, same weight" };
+  if (light) return { sets: make(0, () => item.min), why: `Recovery week: ${n} ${n === 1 ? "set" : "sets"}, same weight, stop well short of tired` };
   const full = last.sets.length >= item.sets && last.sets.every((s) => (amountIn(s) ?? 0) >= item.max);
   if (full && item.step > 0 && last.sets.every((s) => s.load?.kind === "lb")) return { sets: make(item.step, () => item.min), why: `Up ${item.step} lb: you hit ${item.max} on every set` };
   return { sets: make(0, (s) => Math.min(item.max, Math.max(item.min, (amountIn(s) ?? item.min - more) + more))) };
@@ -300,12 +305,76 @@ export function swapItem(items: PlanItem[], old: string, next: PlanItem, keepOld
 export const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The most recent time a lift was done before this page, passing over light weeks when there's an earlier full one. */
-export function lastLift(plan: Plan, name: string, logs: readonly TrainingLog[], date: ISODate, excludeId?: number): TrainingExercise | undefined {
+export function lastLift(plan: Plan, name: string, logs: readonly TrainingLog[], date: ISODate, excludeId?: number): (TrainingExercise & { date: ISODate }) | undefined {
   const found = logs
     .filter((l) => l.date <= date && l.id !== excludeId)
     .sort((a, b) => b.date.localeCompare(a.date) || (b.id ?? 0) - (a.id ?? 0))
-    .flatMap((l) => (l.exercises ?? []).filter((e) => sameName(e.name, name) && liftSets(e).length > 0).map((e) => ({ e, light: isLightWeek(plan, l.date) })));
+    .flatMap((l) => (l.exercises ?? []).filter((e) => sameName(e.name, name) && liftSets(e).length > 0).map((e) => ({ e: { ...e, date: l.date }, light: isLightWeek(plan, l.date) })));
   return (found.find((f) => !f.light) ?? found[0])?.e;
+}
+
+/**
+ * How strong a set was, to compare one with another. Weight and reps combine as
+ * an estimated one-rep max, so 250 × 8 beats 225 × 10. Undefined without an amount.
+ */
+function setScore(s: SetRecord, measure: Measure): number | undefined {
+  const amount = amountOf(s, measure);
+  if (!amount) return undefined;
+  const weight = s.load?.kind === "lb" ? s.load.value : 0;
+  if (!weight) return amount;
+  return kindOf(measure) === "reps" ? weight * (1 + amount / 30) : weight * 10_000 + amount;
+}
+const weighted = (s: SetRecord) => s.load?.kind === "lb" && s.load.value > 0;
+
+/** The strongest set. Weighted sets count ahead of bodyweight ones. */
+export function bestSet(sets: readonly SetRecord[], measure: Measure): SetRecord | undefined {
+  const usable = sets.filter((s) => setScore(s, measure) !== undefined);
+  const pool = usable.some(weighted) ? usable.filter(weighted) : usable;
+  return pool.reduce<SetRecord | undefined>((best, s) => (best && setScore(best, measure)! >= setScore(s, measure)! ? best : s), undefined);
+}
+
+/** Whether the best set went up, or null when the two can't be compared. */
+export function compareBest(now: readonly SetRecord[], before: readonly SetRecord[], measure: Measure): "up" | "same" | "down" | null {
+  const [a, b] = [bestSet(now, measure), bestSet(before, measure)];
+  if (!a || !b || weighted(a) !== weighted(b)) return null;
+  const by = setScore(a, measure)! - setScore(b, measure)!;
+  return Math.abs(by) < 1e-9 ? "same" : by > 0 ? "up" : "down";
+}
+
+export interface LiftChange {
+  name: string;
+  measure: Measure;
+  date: ISODate;
+  best?: SetRecord;
+  before?: { date: ISODate; best?: SetRecord };
+  change: ReturnType<typeof compareBest>;
+}
+
+/** Every lift's latest day against the time before, newest first. Recovery weeks don't count as a step back. */
+export function liftChanges(plan: Plan, logs: readonly TrainingLog[]): LiftChange[] {
+  const byName = new Map<string, TrainingLog["exercises"] & object>();
+  const dates = new Map<TrainingExercise, ISODate>();
+  for (const l of [...logs].sort((a, b) => b.date.localeCompare(a.date) || (b.id ?? 0) - (a.id ?? 0)))
+    for (const e of l.exercises ?? []) {
+      if (!liftSets(e).length) continue;
+      dates.set(e, l.date);
+      const key = e.name.trim().toLowerCase();
+      byName.set(key, [...(byName.get(key) ?? []), e]);
+    }
+  return [...byName.values()].map((all) => {
+    const full = all.filter((e) => !isLightWeek(plan, dates.get(e)!));
+    const [now, before] = full.length ? full : all;
+    const sets = liftSets(now);
+    const measure = measureOf(sets, now.measure ?? "reps");
+    return {
+      name: now.name.trim(),
+      measure,
+      date: dates.get(now)!,
+      best: bestSet(sets, measure),
+      before: before && { date: dates.get(before)!, best: bestSet(liftSets(before), measure) },
+      change: before ? compareBest(sets, liftSets(before), measure) : null,
+    };
+  });
 }
 
 /** A lift over time, in the way it was last counted. `mixed` means some earlier sets were counted another way. */

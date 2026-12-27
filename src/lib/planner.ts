@@ -14,8 +14,10 @@ export interface PlannerRow {
   sets: SetRecord[];
   /** Today's numbers to aim for, shown in grey */
   target: SetRecord[];
-  /** The line under the name: the goal and last time */
+  /** The line under the name: the goal and a tip */
   hint?: string;
+  /** What was done last time, to beat */
+  last?: { date: string; sets: SetRecord[] };
   rir?: number;
   pain?: number;
   note?: string;
@@ -48,7 +50,7 @@ export const isDone = (row: PlannerRow) => recordedSets(row).length >= expectedS
 /** Columns to draw: always full rows of five, with a spare row once five are used. */
 export function columnCount(row: PlannerRow): number {
   const lastUsed = row.sets.reduce((n, s, i) => (isRecorded(s) ? i + 1 : n), 0);
-  const need = Math.max(row.target.length, lastUsed >= COLUMNS && lastUsed % COLUMNS === 0 ? lastUsed + 1 : lastUsed, 1);
+  const need = Math.max(row.target.length, row.last?.sets.length ?? 0, lastUsed >= COLUMNS && lastUsed % COLUMNS === 0 ? lastUsed + 1 : lastUsed, 1);
   return Math.ceil(need / COLUMNS) * COLUMNS;
 }
 
