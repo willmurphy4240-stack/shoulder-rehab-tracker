@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Button, Card, Field } from "@/components/app/ui";
-import { signIn, signOut, signUp, syncNow, useCloud, type CloudState } from "@/lib/cloud";
+import { changePassword, signIn, signOut, signUp, syncNow, useCloud, type CloudState } from "@/lib/cloud";
 
 const STATUS: Partial<Record<CloudState["status"], string>> = {
   saving: "Saving…",
@@ -30,7 +30,77 @@ export function CloudCard() {
         <Button onClick={() => void syncNow()}>Save now</Button>
         <Button onClick={() => window.confirm("Sign out? Your data stays on this device, but new changes won't be backed up.") && void signOut()}>Sign out</Button>
       </div>
+      <NewPassword />
     </Card>
+  );
+}
+
+/** For signing in on another device when the password is lost. */
+function NewPassword() {
+  const { email } = useCloud();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const ready = password.length >= 8 && (code === null || code.trim() !== "") && !busy;
+
+  async function save() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await changePassword(password, code?.trim() || undefined);
+      if (result.status === "changed") {
+        setOpen(false);
+        setPassword("");
+        setCode(null);
+        setMessage("Password changed. Use it to sign in on your other devices.");
+      } else {
+        if (result.status === "code") setCode("");
+        setMessage(result.message);
+      }
+    } catch {
+      setMessage("Couldn't connect. Try again.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <div className="mt-3">
+      {open ? (
+        <form
+          className="space-y-4"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (ready) void save();
+          }}
+        >
+          <input type="email" autoComplete="username" value={email ?? ""} readOnly hidden />
+          {/* Shown as typed, so it can be written down and used on another device. */}
+          <Field label="New password (8 characters or more)">
+            <input className="field" type="text" autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          {code !== null && (
+            <Field label="Code from the email">
+              <input className="field" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
+            </Field>
+          )}
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" className="flex-1" disabled={!ready}>
+              Save new password
+            </Button>
+            <Button type="button" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <button type="button" className="min-h-11 text-sm underline underline-offset-4" onClick={() => { setMessage(null); setOpen(true); }}>
+          Forgot your password? Set a new one
+        </button>
+      )}
+      {message && <p role="alert" className="mt-2 text-sm">{message}</p>}
+    </div>
   );
 }
 

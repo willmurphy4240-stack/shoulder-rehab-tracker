@@ -121,6 +121,22 @@ export async function signUp(email: string, password: string): Promise<string | 
   return data.session ? null : "Check your email and tap the link. The page it opens may not load, and that's fine. Then come back here and sign in.";
 }
 
+export type PasswordResult = { status: "changed" } | { status: "code" | "failed"; message: string };
+
+/** Sets a new password from a signed-in device, without the old one. The server may first want a code it emails. */
+export async function changePassword(password: string, code?: string): Promise<PasswordResult> {
+  const { error } = await client!.auth.updateUser({ password, ...(code ? { nonce: code } : {}) });
+  if (!error) return { status: "changed" };
+  if (error.code === "reauthentication_needed") {
+    const sent = await client!.auth.reauthenticate();
+    if (!sent.error) return { status: "code", message: "We emailed you a code. Enter it below to finish." };
+    return { status: "failed", message: sent.error.message };
+  }
+  if (error.code === "reauthentication_not_valid") return { status: "code", message: "That code didn't work. Check the newest email and try again." };
+  if (error.code === "same_password") return { status: "failed", message: "That's already your password, so you can sign in with it." };
+  return { status: "failed", message: navigator.onLine ? error.message : "You're offline." };
+}
+
 /** Signs out on this device only. The data stays here and in the cloud. */
 export async function signOut() {
   await client!.auth.signOut({ scope: "local" });
