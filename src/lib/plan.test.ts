@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays } from "./dates";
-import { bestSet, blockWeek, canPush, compareBest, currentPlan, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftChanges, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
+import { AB_CIRCUIT, bestSet, blockWeek, canPush, compareBest, currentPlan, pushWeek, DEFAULT_PLAN as plan, isLightWeek, lastLift, liftChanges, liftProgress, longRunMiles, nextTarget, plannedDay, runTarget, swapItem, withMeasure, type PlanItem } from "./plan";
 import type { TrainingLog } from "./training";
 import type { SetRecord } from "./types";
 
@@ -177,5 +177,26 @@ describe("seeing improvement", () => {
     const logs = [day(1, "2026-12-28", [lb(245, 8)]), day(2, "2027-01-04", [lb(250, 8)]), day(3, "2027-01-11", [lb(250, 5)])];
     expect(liftChanges(plan, logs)).toMatchObject([{ name: "Belt squat", date: "2027-01-04", change: "up", before: { date: "2026-12-28" } }]);
     expect(liftChanges(plan, logs.slice(0, 1))).toMatchObject([{ change: null, before: undefined }]);
+  });
+});
+
+describe("the ab circuit", () => {
+  const { circuit: _circuit, ...before } = plan;
+  const item = (name: string): PlanItem => ({ ...plan.lists.lower[0], name });
+  const saved = { ...before, lists: { ...plan.lists, lower: [item("Belt squat"), item("Cable crunch")], upper: [item("Dumbbell bench")], back: [item("Pallof press"), item("Dumbbell curl")] } };
+  const names = (p: typeof plan, l: "lower" | "upper" | "back") => p.lists[l].map((i) => i.name);
+  it("takes the ab exercise's place in a saved plan, and adds none where there wasn't one", () => {
+    const now = currentPlan(saved);
+    expect(names(now, "lower")).toEqual(["Belt squat", "Ab circuit"]);
+    expect(names(now, "upper")).toEqual(["Dumbbell bench"]);
+    expect(names(now, "back")).toEqual(["Ab circuit", "Dumbbell curl"]);
+  });
+  it("stays out once swapped back", () => {
+    const back = { ...currentPlan(saved), lists: saved.lists };
+    expect(names(currentPlan(back), "lower")).toEqual(["Belt squat", "Cable crunch"]);
+  });
+  it("is one round in a recovery week and repeats otherwise", () => {
+    expect(nextTarget(AB_CIRCUIT, undefined, true).sets).toEqual([{ reps: 72 }]);
+    expect(nextTarget(AB_CIRCUIT, { sets: [{ reps: 72 }, { reps: 72 }] }, false).sets).toEqual([{ reps: 72 }, { reps: 72 }]);
   });
 });

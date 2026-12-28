@@ -15,6 +15,8 @@ export interface PlanItem {
   step: number;
   startLb?: number;
   cue?: string;
+  /** The cue is the workout itself, so it shows even when there's something else to say */
+  keepCue?: boolean;
   /** Stand-ins when the equipment isn't there */
   swaps?: string[];
 }
@@ -31,13 +33,31 @@ export interface Plan {
   lists: Record<PlanList, PlanItem[]>;
   /** Weeks pushed back a day, by their Monday: the first day moved, or null once undone */
   pushed?: Record<ISODate, ISODate | null>;
+  /** The ab circuit has taken the place of the first ab exercises */
+  circuit?: boolean;
 }
 
 const lift = (name: string, sets: number, min: number, max: number, step: number, more: Partial<PlanItem> = {}): PlanItem => ({
   name, measure: "load", sets, min, max, step, ...more,
 });
 
+/** One round is all five moves; a set here is a round, and its reps are everything but the hold. */
+export const AB_CIRCUIT: PlanItem = {
+  name: "Ab circuit",
+  measure: "reps",
+  sets: 2,
+  min: 72,
+  max: 72,
+  step: 0,
+  cue: "One round is 72 reps: 20 dead bugs (10 a side), 20 bicycles (elbow to knee), 20 Russian twists, 12 leg raises at 45°, then a 30 sec hold at 6 inches",
+  keepCue: true,
+  swaps: ["Cable crunch", "Reverse crunch", "Pallof press", "Dead bug"],
+};
+/** The ab exercise each lifting day had before the circuit. */
+const OLD_ABS: Partial<Record<PlanList, string>> = { lower: "Cable crunch", upper: "Reverse crunch", back: "Pallof press" };
+
 export const DEFAULT_PLAN: Plan = {
+  circuit: true,
   id: "plan",
   race: { name: "Bearathon", date: "2027-03-20", miles: 13.1, goalSeconds: 2 * 3600 },
   longestRunMi: 5,
@@ -48,7 +68,7 @@ export const DEFAULT_PLAN: Plan = {
       lift("Hack squat", 2, 8, 12, 10, { cue: "Leave 1 or 2 reps", swaps: ["Leg press", "Smith machine squat", "Bulgarian split squat"] }),
       lift("Walking lunges", 2, 10, 12, 5, { cue: "Reps are per leg", swaps: ["Bulgarian split squat", "Reverse lunges", "Step-ups"] }),
       lift("Seated leg curl", 2, 8, 12, 5, { cue: "Leave 1 rep", swaps: ["Lying leg curl", "Romanian deadlift"] }),
-      lift("Cable crunch", 3, 10, 15, 5, { swaps: ["Machine crunch", "Decline sit-up", "Dead bug"] }),
+      AB_CIRCUIT,
     ],
     upper: [
       lift("Dumbbell bench", 4, 8, 12, 2.5, {
@@ -58,13 +78,13 @@ export const DEFAULT_PLAN: Plan = {
       }),
       lift("Single-arm triceps pulldown", 3, 10, 15, 2.5, { cue: "Reps are per arm", swaps: ["Rope pushdown"] }),
       lift("Single-arm cable lateral raise", 3, 12, 20, 2.5, { cue: "Stop at shoulder height. Leave 2 reps", swaps: ["Dumbbell lateral raise", "Machine lateral raise"] }),
-      { name: "Reverse crunch", measure: "reps", sets: 3, min: 10, max: 20, step: 0, swaps: ["Dead bug", "Cable crunch"] },
+      AB_CIRCUIT,
     ],
     back: [
       lift("Single-arm cable row", 3, 8, 12, 5, { cue: "Reps are per arm. Leave 1 or 2", swaps: ["Chest-supported row", "Machine row"] }),
       lift("Single-arm lat pulldown", 3, 8, 12, 5, { cue: "Pull in front, never behind the neck. Leave 2 reps", swaps: ["Neutral-grip pulldown", "Half-kneeling cable pulldown"] }),
       lift("Dumbbell curl", 3, 8, 12, 2.5, { cue: "Leave 2 reps", swaps: ["Cable curl", "Hammer curl"] }),
-      lift("Pallof press", 3, 10, 15, 5, { cue: "Reps are per side", swaps: ["Cable crunch", "Dead bug"] }),
+      AB_CIRCUIT,
     ],
     neck: [
       lift("Neck curl", 2, 15, 20, 2.5, { cue: "Slow and light. Stop for pain or tingling", swaps: ["Neck flexion, hand resistance"] }),
@@ -101,7 +121,11 @@ export function currentPlan(saved: Plan | undefined): Plan {
   const lists = { ...saved.lists };
   for (const list of ["ptStrength", "ptMobility"] as const)
     if (lists[list].map((i) => i.name).join("|") === STARTER_PT[list]!.join("|")) lists[list] = DEFAULT_PLAN.lists[list];
-  return { ...saved, lists };
+  // Once only, so swapping the circuit back out sticks.
+  if (!saved.circuit)
+    for (const [list, old] of Object.entries(OLD_ABS) as [PlanList, string][])
+      if (!lists[list].some((i) => sameName(i.name, AB_CIRCUIT.name))) lists[list] = lists[list].map((i) => (sameName(i.name, old) ? AB_CIRCUIT : i));
+  return { ...saved, lists, circuit: true };
 }
 
 export const LIST_FOR: Partial<Record<TrainingType, PlanList>> = {

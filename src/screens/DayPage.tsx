@@ -498,7 +498,7 @@ function WorkoutPart({ date, today, plan, bands, logs, type, logId, extra = fals
       sets: [],
       target: goal.sets,
       last: last && { date: last.date, sets },
-      hint: [`${goal.sets.length} × ${range(item)}`, goal.why ?? cueFor(item)].filter(Boolean).join(". "),
+      hint: [`${goal.sets.length} × ${range(item)}`, goal.why, (!goal.why || item.keepCue) && cueFor(item)].filter(Boolean).join(". "),
     };
   }
   const lastTime = (name: string) => {
