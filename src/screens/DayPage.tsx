@@ -7,6 +7,7 @@ import { Button, Field, NumberInput } from "@/components/app/ui";
 import { usePhaseStatus, usePlan, useToday } from "@/hooks";
 import { addDays, daysBetween, formatDate, isValidISODate, parseISODate, postOpDay, weekAndDay } from "@/lib/dates";
 import { db, deleteSession, previousWork, saveSession } from "@/lib/db";
+import { dayStore, loadDays } from "@/lib/day-store";
 import { DEFAULT_BANDS } from "@/lib/defaults";
 import {
   blockWeek,
@@ -36,25 +37,7 @@ import { didRun, formatPace, getTrainingType, TRAINING_TYPES, type TrainingExerc
 import type { Band, Exercise, Session, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** Small per-day choices: which workout, which PT list, and exercises added or skipped. */
-const dayStore = {
-  get<T>(key: string): T | null {
-    try {
-      return JSON.parse(localStorage.getItem(`day:${key}`) ?? "null") as T | null;
-    } catch {
-      return null;
-    }
-  },
-  set(key: string, value: unknown) {
-    try {
-      localStorage.setItem(`day:${key}`, JSON.stringify(value));
-    } catch {
-      /* only a convenience */
-    }
-  },
-};
-
-/** The workout on a day, counting a change made on this device. */
+/** The workout on a day, counting a change made for that day. */
 const workoutOn = (plan: Plan, date: string): TrainingType | "rest" => dayStore.get<TrainingType | "rest">(`${date}:type`) ?? plannedDay(plan, date).type ?? "rest";
 
 /** Changes one list of the weekly plan. */
@@ -86,7 +69,8 @@ export function DayPage({ settings }: { settings: Settings | null }) {
   const date = asked && isValidISODate(asked) ? asked : today;
   const sessions = useLiveQuery(() => db.sessions.toArray(), []);
   const logs = useLiveQuery(() => db.trainingLogs.toArray(), []);
-  if (!plan || !sessions || !logs) return null;
+  const days = useLiveQuery(loadDays, []);
+  if (!plan || !sessions || !logs || !days) return null;
 
   const go = (d: string) => setParams(d === today ? {} : { date: d });
   const marked = new Set([...sessions.map((s) => s.date), ...logs.map((l) => l.date)]);

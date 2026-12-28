@@ -6,9 +6,10 @@ import type { Entry } from "./types";
  * of by local id, because two devices give the same id to different records.
  */
 type Doc = Record<string, unknown>;
-const KINDS = ["settings", "plan", "phases", "clearances", "exercises", "sessions", "checkins", "strength", "milestones", "trainingLogs", "trainingTemplates"] as const;
+const KINDS = ["settings", "plan", "phases", "clearances", "exercises", "sessions", "checkins", "strength", "milestones", "trainingLogs", "trainingTemplates", "days"] as const;
 type Kind = (typeof KINDS)[number];
-export const SNAPSHOT_VERSION = 1;
+/** 2 added `days`. An app on 1 would drop them, so it is asked to update instead. */
+export const SNAPSHOT_VERSION = 2;
 export type Snapshot = { v: number } & Record<Kind, Record<string, Doc>>;
 
 /** JSON with sorted keys, so equal records always compare equal. */
@@ -29,9 +30,12 @@ const KEY_OF: Record<Kind, (d: any) => string> = {
   milestones: (d) => d.label,
   trainingLogs: (d) => `${d.date}|${d.type}`,
   trainingTemplates: (d) => `${d.type}|${d.name}`,
+  days: (d) => d.key,
 };
 /** Tables whose own key already identifies the record */
-const NATURAL: Kind[] = ["settings", "plan", "phases", "checkins"];
+const NATURAL: Kind[] = ["settings", "plan", "phases", "checkins", "days"];
+/** Lists for one saved record use this device's id for it, which means nothing elsewhere. */
+const ownId = (kind: Kind, row: any) => kind === "days" && /:(log|pt)-/.test(row.key);
 export const SYNC_TABLES = [...KINDS, "entries"] as const;
 
 /** Reads one table, giving repeats of a key a number. Example data stays on the device. */
@@ -39,7 +43,7 @@ async function keyed(db: RehabDB, kind: Kind): Promise<Map<string, any>> {
   const out = new Map<string, any>();
   const seen = new Map<string, number>();
   for (const row of await db.table(kind).toArray()) {
-    if (row.demo) continue;
+    if (row.demo || ownId(kind, row)) continue;
     const key = KEY_OF[kind](row);
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
@@ -96,6 +100,7 @@ function mergeDoc(kind: Kind, local: any, cloud: any, known: boolean): Doc {
     return out;
   }
   if (kind === "checkins") return { ...cloud, ...local, ...(cloud.rom || local.rom ? { rom: { ...cloud.rom, ...local.rom } } : {}) };
+  if (kind === "days") return local.at > cloud.at ? local : cloud;
   // A device joining for the first time takes the cloud's setup, not its own defaults.
   return known ? local : cloud;
 }

@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from "dexie";
 import { DEFAULT_PHASES, type Phase, type PhaseClearance } from "./phases";
 import { defaultSettings, SEED_EXERCISES, SEED_MILESTONES } from "./defaults";
+import type { DayChoice } from "./day-store";
 import type { Plan } from "./plan";
 import type { TrainingLog, TrainingTemplate } from "./training";
 import type {
@@ -26,6 +27,7 @@ export class RehabDB extends Dexie {
   trainingLogs!: EntityTable<TrainingLog, "id">;
   trainingTemplates!: EntityTable<TrainingTemplate, "id">;
   plan!: EntityTable<Plan, "id">;
+  days!: EntityTable<DayChoice, "key">;
 
   constructor(name = "shoulder-rehab-tracker") {
     super(name);
@@ -43,6 +45,7 @@ export class RehabDB extends Dexie {
     this.version(2).stores({ trainingLogs: "++id, date" });
     this.version(3).stores({ trainingLogs: "++id, date, [type+date]", trainingTemplates: "++id, type" });
     this.version(4).stores({ plan: "id" });
+    this.version(5).stores({ days: "key" });
   }
 }
 

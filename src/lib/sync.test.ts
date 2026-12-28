@@ -1,5 +1,6 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { importDays } from "./day-store";
 import { initializeApp, RehabDB, saveSession } from "./db";
 import { seedDemoData } from "./demo";
 import { takeSnapshot, type Snapshot } from "./snapshot";
@@ -42,6 +43,41 @@ describe("cloud sync", () => {
     expect(await takeSnapshot(b.db)).toEqual(await takeSnapshot(a.db));
     const [entry] = await b.db.entries.toArray();
     expect((await b.db.exercises.get(entry.exerciseId))!.name).toBe((await a.db.exercises.get(7))!.name);
+  });
+
+  it("carries one day's exercise changes across, newest first", async () => {
+    const a = device(), b = device();
+    await setup(a);
+    await setup(b);
+    const key = "2026-12-28:lower";
+    await a.db.days.put({ key, value: ["Leg press"], at: 5 });
+    await a.db.days.put({ key: "2026-12-28:log-3", value: ["Only here"], at: 5 });
+    await b.db.days.put({ key, value: ["Belt squat"], at: 9 });
+    await b.db.days.put({ key: "2026-12-28:type", value: "lower", at: 1 });
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (const d of [a, b]) expect((await d.db.days.get(key))!.value).toEqual(["Belt squat"]);
+    expect((await a.db.days.get("2026-12-28:type"))!.value).toBe("lower");
+    expect(await b.db.days.get("2026-12-28:log-3")).toBeUndefined();
+    expect(await a.db.days.get("2026-12-28:log-3")).toBeDefined();
+  });
+
+  it("adds day changes to an account saved before they were shared", async () => {
+    const a = device();
+    await setup(a);
+    await lift(a, "2026-12-21");
+    const { days: _days, ...old } = await takeSnapshot(a.db);
+    versions = [{ ...old, v: 1 } as Snapshot];
+    await a.state.agreed.put({ id: "me", rev: 1, data: versions[0] });
+    const kept = new Map([["day:2026-12-28:lower", '["Leg press"]'], ["day:bad", "{"], ["other", "1"]]);
+    const storage = { get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => void kept.delete(k) } as unknown as Storage;
+    await importDays(a.db, storage);
+    expect([...kept.keys()]).toEqual(["other"]);
+    await a.sync();
+    expect(versions[1].v).toBe(2);
+    expect(versions[1].days["2026-12-28:lower"]).toMatchObject({ value: ["Leg press"] });
+    expect(versions[1].trainingLogs).toEqual(versions[0].trainingLogs);
   });
 
   it("combines two devices that both had data before signing in", async () => {
