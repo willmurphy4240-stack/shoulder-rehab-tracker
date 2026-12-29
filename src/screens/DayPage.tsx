@@ -151,6 +151,9 @@ function Day({ date, today, settings, plan, sessions, logs, onGo }: { date: stri
               {week !== null && <span className="font-normal text-muted-foreground">, week {week} of {BLOCK_WEEKS}{isLightWeek(plan, date) && ", recovery week"}</span>}
             </p>
           )}
+          <Link to="/plan" className="flex min-h-9 w-fit items-center text-sm text-muted-foreground underline underline-offset-4">
+            Training plan
+          </Link>
           {wd && (
             <p className="text-sm text-muted-foreground">
               Day {day} post-op{date === today && shown && `. Phase ${shown.number}, ${shown.name} (${phase?.status.source === "pt" ? "PT cleared" : "typical, confirm with your PT"})`}

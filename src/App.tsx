@@ -12,6 +12,7 @@ import { DayPage } from "@/screens/DayPage";
 import { History } from "@/screens/History";
 import { HyroxProgress } from "@/screens/HyroxProgress";
 import { Library } from "@/screens/Library";
+import PlanPage from "@/screens/PlanPage";
 import { BackupScreen, SettingsScreen } from "@/screens/SettingsScreen";
 import { Setup } from "@/screens/Setup";
 import { Summary } from "@/screens/Summary";
@@ -69,6 +70,7 @@ function AppRoutes({ settings }: { settings: Settings | null }) {
       <Route element={<Layout />}>
         <Route index element={<DayPage settings={settings} />} />
         <Route path="progress" element={<Dashboard settings={settings} />} />
+        <Route path="plan" element={<PlanPage />} />
         <Route path="hyrox" element={<HyroxProgress />} />
         <Route path="history" element={<History settings={settings} />} />
         <Route path="shoulder" element={settings ? <Navigate to="/" replace /> : <Setup />} />
